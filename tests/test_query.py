@@ -21,6 +21,12 @@ def test_years_flag_fiscal_labels():
     assert find_years("between fiscal 2025 and 2026") == [(2025, True), (2026, False)]
 
 
+def test_two_digit_fiscal_years():
+    assert find_years("Starbucks segment income in FY25") == [(2025, True)]
+    assert find_years("results for fiscal '24 and FY'25") == [(2024, True), (2025, True)]
+    assert find_years("a 25% increase") == []
+
+
 class _Resolver(ScopeResolver):
     def __init__(self):
         ends = {("MSFT", 2025): date(2025, 6, 30), ("MSFT", 2026): date(2026, 6, 30),
@@ -38,9 +44,11 @@ def test_calendar_year_reaches_the_fiscal_year_that_covers_it():
     assert r.resolve("Coca-Cola employees in 2025").filings == [("KO", 2025)]
 
 
-def test_no_year_means_the_latest_filing():
-    s = _Resolver().resolve("How many people work at Coca-Cola?")
-    assert s.filings == [("KO", 2025)] and s.year_defaulted
+def test_no_year_searches_every_filing_and_prefers_the_latest():
+    r = _Resolver()
+    s = r.resolve("How many people work at Coca-Cola?")
+    assert s.filings == [("KO", 2024), ("KO", 2025)] and s.year_defaulted
+    assert s.preferred_doc_ids == [r.filings["KO"][2025]]
 
 
 def _hit(i: int) -> Hit:

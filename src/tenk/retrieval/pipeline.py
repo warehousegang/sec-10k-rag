@@ -102,13 +102,22 @@ class RetrievalPipeline:
         self.resolver = ScopeResolver(conn) if config.scope else None
         self.last_trace = Trace()
 
-    def _candidates(self, query: str, doc_ids: list[int] | None) -> list[Hit]:
+    def _candidates(
+        self, query: str, doc_ids: list[int] | None, preferred: list[int] | None = None
+    ) -> list[Hit]:
+        """Candidates from `doc_ids`. `preferred` filings get a second, restricted search
+        whose ranking is fused in too, so they are favoured without excluding the rest."""
         c = self.config
         rankings = {}
         if self.dense:
             rankings["dense"] = self.dense.search(query, c.depth, doc_ids)
         if self.sparse:
             rankings["bm25"] = self.sparse.search(query, c.depth, doc_ids)
+        if preferred and set(preferred) != set(doc_ids or []):
+            if self.dense:
+                rankings["dense_latest"] = self.dense.search(query, c.depth, preferred)
+            if self.sparse:
+                rankings["bm25_latest"] = self.sparse.search(query, c.depth, preferred)
         hits = rrf(rankings) if len(rankings) > 1 else next(iter(rankings.values()))
         if c.rerank:
             hits = self._rerank(query, hits[: c.rerank_depth])
@@ -130,15 +139,21 @@ class RetrievalPipeline:
         self.last_trace = Trace(scope=scope.describe())
         if not scope.tickers:
             return self._candidates(query, None)[:k]
+        preferred = scope.preferred_doc_ids
         if self.config.decompose and len(scope.all_doc_ids) > 1:
-            groups = [
-                self._candidates(without_other_companies(query, ticker), [d])
-                for ticker, ids in scope.doc_ids.items()
-                for d in ids
-            ]
+            # One sub-search per filing the question names ("2024 vs 2025"), or per company
+            # when no year was given (its filings searched together, latest preferred).
+            groups = []
+            for ticker, ids in scope.doc_ids.items():
+                sub_query = without_other_companies(query, ticker)
+                pref = [d for d in preferred if d in ids]
+                if pref:
+                    groups.append(self._candidates(sub_query, ids, pref))
+                else:
+                    groups.extend(self._candidates(sub_query, [d]) for d in ids)
             self.last_trace.sub_searches = len(groups)
             return _interleave(groups)[:k]
-        return self._candidates(query, scope.all_doc_ids)[:k]
+        return self._candidates(query, scope.all_doc_ids, preferred)[:k]
 
 
 # Named presets for `tenk eval --variant`, each a function of the chunker.

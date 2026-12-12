@@ -72,6 +72,8 @@ ALIASES: dict[str, list[str]] = {
 }
 
 YEAR_RE = re.compile(r"\b(fy\s?|fiscal\s+(?:year\s+)?)?(20\d{2})\b", re.I)
+# "FY25", "FY'25", "fiscal '25": two digits only count with a fiscal marker.
+SHORT_FISCAL_YEAR_RE = re.compile(r"\b(?:fy\s?'?|fiscal\s+(?:year\s+)?')(\d{2})\b", re.I)
 
 
 @dataclass
@@ -82,7 +84,9 @@ class QueryScope:
     years: list[int] = field(default_factory=list)  # as written in the question
     doc_ids: dict[str, list[int]] = field(default_factory=dict)  # ticker -> documents in scope
     filings: list[tuple[str, int]] = field(default_factory=list)  # (ticker, fiscal_year) in scope
-    year_defaulted: bool = False  # no year in the question, so the latest filing was used
+    # Filings to favour without excluding the rest: the latest report when no year is given.
+    preferred_doc_ids: list[int] = field(default_factory=list)
+    year_defaulted: bool = False  # no usable year in the question, so the latest is preferred
 
     @property
     def all_doc_ids(self) -> list[int]:
@@ -90,7 +94,8 @@ class QueryScope:
 
     def describe(self) -> dict:
         return {"tickers": self.tickers, "years": self.years, "filings": self.filings,
-                "latest_by_default": self.year_defaulted}  # fmt: skip
+                "preferred_doc_ids": self.preferred_doc_ids,
+                "latest_preferred": self.year_defaulted}  # fmt: skip
 
 
 def _alias_patterns() -> list[tuple[re.Pattern, str]]:
@@ -140,11 +145,12 @@ def without_other_companies(question: str, keep: str) -> str:
 
 def find_years(question: str) -> list[tuple[int, bool]]:
     """Years in the question, each flagged True when written as a fiscal year ("FY2025")."""
+    found = [(m.start(), int(m[2]), bool(m[1])) for m in YEAR_RE.finditer(question)]
+    found += [(m.start(), 2000 + int(m[1]), True) for m in SHORT_FISCAL_YEAR_RE.finditer(question)]
     years: list[tuple[int, bool]] = []
-    for m in YEAR_RE.finditer(question):
-        y = (int(m[2]), bool(m[1]))
-        if y not in years:
-            years.append(y)
+    for _, year, fiscal in sorted(found):
+        if (year, fiscal) not in years:
+            years.append((year, fiscal))
     return years
 
 
@@ -176,7 +182,7 @@ class ScopeResolver:
                 out.append(fy)
         return out
 
-    def resolve(self, question: str, default_latest: bool = True) -> QueryScope:
+    def resolve(self, question: str, prefer_latest: bool = True) -> QueryScope:
         tickers = [t for t in find_companies(question) if t in self.filings]
         mentions = find_years(question)
         scope = QueryScope(tickers=tickers, years=[y for y, _ in mentions])
@@ -185,12 +191,14 @@ class ScopeResolver:
             wanted = sorted(
                 {fy for y, fiscal in mentions for fy in self._fiscal_years_for(t, y, fiscal)}
             )
-            if not wanted and default_latest:
-                # "How many employees does Cisco have?" means the current report.
-                wanted = [max(available)]
-                scope.year_defaulted = not mentions
-            elif not wanted:
+            if not wanted:
+                # "How many employees does Cisco have?" most likely means the current report,
+                # but a fact can appear only in an older one, so every filing stays searchable
+                # and the latest is only preferred (see RetrievalPipeline._candidates).
                 wanted = sorted(available)
+                if prefer_latest:
+                    scope.preferred_doc_ids.append(available[max(available)])
+                    scope.year_defaulted = True
             scope.doc_ids[t] = [available[y] for y in wanted]
             scope.filings.extend((t, y) for y in wanted)
         return scope
