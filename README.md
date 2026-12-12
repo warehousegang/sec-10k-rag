@@ -7,9 +7,12 @@ tech, finance, healthcare, energy, industrials and consumer), about 18,000 pages
 HTML with roughly 16,800 tables. Every retrieval change is scored against a fixed golden
 question set before it is called an improvement.
 
-> **Status: milestone 3 of 5** (ingestion and evaluation harness; hybrid retrieval, filters
-> and reranking, each measured; cited answers from Claude with abstention, graded). The demo
-> UI and deployment come next; see [Roadmap](#roadmap).
+> **Status: milestone 4 of 5** (ingestion and evaluation harness; hybrid retrieval, filters
+> and reranking, each measured; cited answers from Claude with abstention, graded; a demo UI
+> that shows the retrieval trace beside each streamed answer). Deployment comes next; see
+> [Roadmap](#roadmap).
+
+![The demo: a cited answer beside its retrieval trace](docs/demo-trace.png)
 
 ## Results
 
@@ -197,6 +200,49 @@ checked against this golden set, and one rule was added after a miss (a bare "20
 January year-end company reaches both annual reports that overlap 2025), so their score
 here is optimistic; the held-out check above measures by how much.
 
+## Demo UI
+
+`make up` (or `make web` then `uv run uvicorn tenk.api.main:app`) serves the demo at
+<http://localhost:8000>. A question gets a streamed answer on the left and, on the right, the
+trace that produced it:
+
+* **Stages**: scope, dense and BM25 retrieval with RRF fusion, cross-encoder rerank, the
+  abstention gate and generation, each with its wall time, or struck through when the
+  selected variant leaves it out.
+* **Scope**: the companies and years read from the question and the filings searched.
+* **Candidates**: the 30 passages after fusion and rerank, with each passage's dense rank,
+  BM25 rank, RRF score, rerank score and how far the reranker moved it. A dashed line marks
+  the 8 that go to Claude; the passages it cited are highlighted with their citation numbers.
+  Click a row to read the passage with the cited sentences marked.
+* **Citations**: hovering a marker in the answer shows the quote and highlights its passage
+  in the trace; each source links to the filing on sec.gov, scrolled to the quote.
+* **Compare**: runs the same question through two pipeline variants side by side (full
+  pipeline vs. the dense baseline by default), so the effect of scope filters and reranking
+  is visible on any question.
+
+`/?q=...&v=...&compare=1&v2=...` links to a question and variant pair; `&embed=1` drops the
+page header for embedding in an iframe.
+
+![Full pipeline and dense baseline side by side](docs/demo-compare.png)
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/ask?q=&variant=` | Server-sent events: `retrieval` (scope, timings, ranked candidates with per-stage scores), `delta` (answer text), `segment` (a finished span with its citations), `done` (citations, abstention, cost, latency) or `error`. |
+| `GET /api/answer?q=&variant=` | The same answer as one JSON object. |
+| `GET /api/search?q=&variant=&k=` | Retrieval only, with the trace. |
+| `GET /api/config` | Variants offered in the UI, example questions, the companies and years indexed. |
+
+Streaming uses the same request body as the evaluation, so the response cache serves both:
+an evaluated question replays from `data/llm_cache.sqlite` at reading pace and costs
+nothing, and the UI says when an answer came from the cache. Retrieval results are kept in
+an in-process LRU, which skips the 1.5 s rerank on repeat questions. Each answered question
+logs one JSON line (`tenk.queries`) with the variant, per-stage latency, LLM cost and
+whether it was cached.
+
+The frontend is React + TypeScript built with Vite (`web/`), about 75 kB gzipped plus fonts,
+and FastAPI serves the built files, so the demo is one container with one origin. Next.js
+would add a Node server to deploy for a single page with no server rendering needs.
+
 ## How it works
 
 ```
@@ -368,5 +414,6 @@ Indexing all 112,801 chunks (both strategies) took about 70 minutes on 4 CPU cor
 3. ~~Answers from Claude with inline citations to exact passages, and abstention when
    retrieval is weak; faithfulness and citation accuracy metrics~~
    (LLM-decided query scope measured and not adopted; see above.)
-4. Demo UI showing the retrieval trace beside each answer
-5. Deployment with streaming, caching, rate limits and a spend cap; write-up
+4. ~~Demo UI showing the retrieval trace beside each answer, with streaming and a
+   side-by-side comparison of pipeline variants~~
+5. Deployment with rate limits and a spend cap; write-up

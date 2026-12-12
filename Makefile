@@ -1,7 +1,14 @@
-.PHONY: setup up corpus eval test lint
+.PHONY: setup up corpus eval test lint web dev
 
-setup:            ## install Python deps locally
+setup:            ## install Python and web deps locally
 	uv sync
+	cd web && npm ci
+
+web:              ## build the demo UI into web/dist (served by the API at /)
+	cd web && npm run build
+
+dev:              ## API on :8000 and the UI with hot reload on :5173
+	uv run uvicorn tenk.api.main:app --reload --port 8000 & cd web && npm run dev
 
 up:               ## start Postgres + API in Docker
 	docker compose up -d --build

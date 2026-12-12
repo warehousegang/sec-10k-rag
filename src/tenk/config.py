@@ -18,6 +18,7 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql://rag:rag@localhost:5432/rag"
     data_dir: Path = Path("data")
+    web_dir: Path = Path("web/dist")  # the built demo UI, served at /
 
     # Arctic-embed-xs: 384-d, 512-token window, close to bge-small-en-v1.5 on MTEB retrieval
     # but 2.2x faster on CPU (measured on 10-K chunks), which matters for indexing ~110K

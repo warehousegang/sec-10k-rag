@@ -13,6 +13,7 @@ Each hit carries per-stage scores and ranks in ``hit.debug`` for the retrieval t
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -96,6 +97,11 @@ class Trace:
     scope: dict = field(default_factory=dict)
     sub_searches: int = 1
     llm: CallStats = field(default_factory=CallStats)  # cost of LLM steps in this search
+    timings_ms: dict[str, float] = field(default_factory=dict)  # stage -> wall time
+
+    def time(self, stage: str, start: float) -> None:
+        elapsed = (time.perf_counter() - start) * 1000
+        self.timings_ms[stage] = round(self.timings_ms.get(stage, 0.0) + elapsed, 1)
 
 
 class RetrievalPipeline:
@@ -118,6 +124,7 @@ class RetrievalPipeline:
         """Candidates from `doc_ids`. `preferred` filings get a second, restricted search
         whose ranking is fused in too, so they are favoured without excluding the rest."""
         c = self.config
+        start = time.perf_counter()
         rankings = {}
         if self.dense:
             rankings["dense"] = self.dense.search(query, c.depth, doc_ids)
@@ -129,8 +136,11 @@ class RetrievalPipeline:
             if self.sparse:
                 rankings["bm25_latest"] = self.sparse.search(query, c.depth, preferred)
         hits = rrf(rankings) if len(rankings) > 1 else next(iter(rankings.values()))
+        self.last_trace.time("retrieve", start)
         if c.rerank:
+            start = time.perf_counter()
             hits = self._rerank(query, hits[: c.rerank_depth])
+            self.last_trace.time("rerank", start)
         return hits
 
     def _rerank(self, query: str, hits: list[Hit]) -> list[Hit]:
@@ -138,15 +148,18 @@ class RetrievalPipeline:
             return hits
         docs = [f"{h.company} {h.fiscal_year} Form 10-K. {h.heading}\n{h.text}" for h in hits]
         scores = list(_cross_encoder(RERANKERS[self.config.rerank]).rerank(query, docs))
-        for h, s in zip(hits, scores, strict=True):
+        for rank, (h, s) in enumerate(zip(hits, scores, strict=True), start=1):
+            h.debug["pre_rerank_rank"] = rank
             h.debug["pre_rerank_score"] = round(h.score, 5)
             h.score = float(s)
             h.debug["rerank"] = round(h.score, 4)
         return sorted(hits, key=lambda h: -h.score)
 
     def search(self, query: str, k: int = 10) -> list[Hit]:
+        start = time.perf_counter()
         scope = self.resolver.resolve(query) if self.resolver else QueryScope()
         self.last_trace = Trace(scope=scope.describe())
+        self.last_trace.time("scope", start)
         if isinstance(self.resolver, LLMScopeResolver):
             self.last_trace.scope["llm_decision"] = self.resolver.last_decision
             self.last_trace.llm = self.resolver.last_stats
