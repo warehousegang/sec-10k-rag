@@ -1,0 +1,49 @@
+{
+  "retriever": "hybrid + filters + rerank:minilm [structured]",
+  "min_rerank": -3.0,
+  "k": 8,
+  "n": 73,
+  "n_answerable": 61,
+  "n_unanswerable": 12,
+  "correct": 0.7213,
+  "correct_or_partial": 0.8361,
+  "false_abstention": 0.1475,
+  "correct_abstention": 1.0,
+  "correct_when_answered": 0.8462,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "fully_faithful": 1.0,
+  "citation_support": 0.8568,
+  "citation_precision": 0.6378,
+  "evidence_cited": 0.7788,
+  "evidence_in_passages": 0.7981,
+  "answer_cost_usd_mean": 0.0124,
+  "grading_cost_usd_total": 0.0357,
+  "by_type": {
+    "comparison": {
+      "n": 7,
+      "abstained": 0.4286,
+      "correct": 0.5
+    },
+    "factual": {
+      "n": 7,
+      "abstained": 0.0,
+      "correct": 1.0
+    },
+    "multi_hop": {
+      "n": 7,
+      "abstained": 0.2857,
+      "correct": 0.8
+    },
+    "numeric": {
+      "n": 40,
+      "abstained": 0.1,
+      "correct": 0.8611
+    },
+    "unanswerable": {
+      "n": 12,
+      "abstained": 1.0,
+      "correct": null
+    }
+  }
+}
