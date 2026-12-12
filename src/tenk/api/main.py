@@ -23,6 +23,7 @@ from collections import OrderedDict, deque
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict
+from importlib.resources import files
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
@@ -106,6 +107,9 @@ OVER_BUDGET = ("The demo has used today's API budget, so it can only answer ques
                "answered before, such as the examples. It resets at midnight UTC.")  # fmt: skip
 
 settings = get_settings()
+# More examples, grouped, all answered from the response cache (`tenk examples` picks them).
+EXAMPLE_GROUPS = json.loads(files("tenk.api").joinpath("examples.json").read_text())
+
 pool: ConnectionPool | None = None
 ledger: Ledger | None = None
 limiter = RateLimiter({60: settings.rate_limit_per_minute, 86400: settings.rate_limit_per_day})
@@ -219,6 +223,7 @@ def config() -> dict:
         "default_variant": DEFAULT_VARIANT,
         "variants": [{"id": k, **v} for k, v in DEMO_VARIANTS.items()],
         "examples": EXAMPLES,
+        "example_groups": EXAMPLE_GROUPS,
         "answer_model": ANSWER_MODEL,
         "passages": PASSAGES,
         "min_rerank": DEFAULT_MIN_RERANK,

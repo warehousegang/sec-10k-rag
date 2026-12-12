@@ -270,6 +270,12 @@ trace that produced it:
   pipeline vs. the dense baseline by default), so the effect of scope filters and reranking
   is visible on any question.
 
+**Example questions**: 116 questions from the evaluation sets, grouped by kind (look up a
+fact, compare companies, change over time, should decline), with Shuffle and Surprise me.
+`tenk examples` picks them: graded correct and fully faithful (or correctly declined), then
+replayed through the live pipeline with the LLM cache only, so every one is answered for
+free. The start page also lists the 50 companies and the fiscal years indexed.
+
 `/?q=...&v=...&compare=1&v2=...` links to a question and variant pair; `&embed=1` drops the
 page header for embedding in an iframe.
 

@@ -301,5 +301,68 @@ def bootstrap(
     typer.echo(f"restored: {', '.join(restored)}" if restored else "index already present")
 
 
+# Example groups shown in the demo, keyed by how a visitor would think of the question.
+EXAMPLE_GROUPS = {
+    "fact": ("Look up a fact", "One company, one figure or event"),
+    "compare": ("Compare companies", "Two companies, same metric"),
+    "change": ("Change over time", "One company across fiscal years"),
+    "decline": ("Should decline", "Not in the filings: watch it say so"),
+}
+
+
+def _example_group(qtype: str, question: str) -> str:
+    if qtype == "unanswerable":
+        return "decline"
+    if qtype == "comparison":
+        return "compare"
+    if qtype == "multi_hop" or re.search(r"\b(change|grow|grew|from .* to)\b", question, re.I):
+        return "change"
+    return "fact"
+
+
+@app.command()
+def examples(
+    results: Path = typer.Option(Path("eval/results/answers")),
+    out: Path = typer.Option(Path("src/tenk/api/examples.json")),
+) -> None:
+    """Pick the demo's example questions from graded evaluation answers.
+
+    Keeps answers graded correct and fully faithful, and unanswerable questions that were
+    declined, then replays each through the live retrieval + answer path with the LLM cache
+    only (TENK_LLM_OFFLINE), so every example is answered from cache, for free.
+    """
+    import os
+
+    from tenk.answer import Answerer
+    from tenk.db import connect
+    from tenk.retrieval.pipeline import DEFAULT_VARIANT, VARIANTS, RetrievalPipeline
+
+    os.environ["TENK_LLM_OFFLINE"] = "1"
+    candidates = []
+    for path in sorted(results.glob("*/*.answers.jsonl")):
+        for line in path.read_text().splitlines():
+            r = json.loads(line)
+            m, declined = r["metrics"], r["answer"]["abstained"]
+            good = (declined and not r["answerable"]) or (
+                not declined and m.get("correct") == 1 and m.get("fully_faithful") == 1
+            )
+            if good and r["question"] not in {c[1] for c in candidates}:
+                candidates.append((r["type"], r["question"], declined))
+    groups: dict[str, list[str]] = {g: [] for g in EXAMPLE_GROUPS}
+    with connect() as conn:
+        pipeline = RetrievalPipeline(conn, VARIANTS[DEFAULT_VARIANT]("structured"))
+        for qtype, question, declined in candidates:
+            try:
+                answer = Answerer().answer(question, pipeline.search(question, 30)[:8])
+            except LookupError:
+                continue  # retrieval differs from the evaluated run, so not cached
+            if answer.abstained == declined:
+                groups[_example_group(qtype, question)].append(question)
+    payload = [{"id": g, "label": label, "hint": hint, "questions": groups[g]}
+               for g, (label, hint) in EXAMPLE_GROUPS.items()]  # fmt: skip
+    out.write_text(json.dumps(payload, indent=2) + "\n")
+    typer.echo(", ".join(f"{g}: {len(q)}" for g, q in groups.items()) + f" (of {len(candidates)})")
+
+
 if __name__ == "__main__":
     app()

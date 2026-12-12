@@ -1,6 +1,6 @@
 # What 150 annual reports taught me about RAG
 
-*Draft for the website. About a 7-minute read.*
+*Thomas Howard · December 2026 · 7-minute read*
 
 Most retrieval-augmented generation demos are a vector database wired to a chatbot. They work
 on the demo question and nobody knows how often they work on the next one. I wanted to build
@@ -8,7 +8,9 @@ one where every design choice had a number behind it, including the choices that
 work. This is the story of that build: question answering over the SEC 10-K filings of 50
 large US companies, three years each.
 
-[Try the demo](https://sec-10k-rag-production.up.railway.app) · [Code and full results](https://github.com/warehousegang/sec-10k-rag)
+**[Try the live demo](https://sec-10k-rag-production.up.railway.app)** · [Code and full results on GitHub](https://github.com/warehousegang/sec-10k-rag)
+
+![The demo: a cited answer beside the retrieval trace that produced it](demo-trace.png)
 
 ## Why 10-Ks
 
@@ -74,7 +76,7 @@ year in a question often describes the fact rather than the report ("gas committ
 2024 through 2026" lives in the 2023 report), and a rule-based filter makes a confident
 decision the question doesn't support.
 
-![Recall@10 by stage and by question set](recall.png)
+![Left: recall@10 as each stage is added on the development set. Right: baseline vs full pipeline on each question set; the gain shrinks on questions written after the pipeline was frozen.](recall.png)
 
 ## Letting the model decide scope (and saying no)
 
@@ -99,6 +101,14 @@ failures (the evidence wasn't in the 8 passages), mostly the same paraphrase gap
 question says "headcount", the filing says "employed approximately 223,000 people". So the
 next gain in answer quality will come from retrieval, not from prompting.
 
+| | Development set | Held-out set |
+|---|---:|---:|
+| Correct answers | 72% | 93% |
+| Correct when it chose to answer | 85% | 96% |
+| Unanswerable questions declined | 12 of 12 | 20 of 20 |
+| Claims supported by the passages | 100% | 99% |
+| Answerable questions wrongly declined | 15% | 3% |
+
 The whole evaluation run, 152 questions answered and graded, cost $1.92.
 
 ## Showing the work
@@ -108,6 +118,8 @@ from the question, the 30 candidates with their dense rank, BM25 rank, fused sco
 rerank score, the 8 that went to the model, and which ones it cited. A compare mode runs
 the same question through the full pipeline and the baseline side by side. If you want to
 see the scope filter help, or hurt, ask a question with a year in it.
+
+![The same question through the full pipeline and the dense baseline, side by side](demo-compare.png)
 
 ## Running it in public
 
