@@ -152,6 +152,7 @@ VARIANTS = {
     "hybrid+filters+decompose": lambda c: PipelineConfig(
         chunker=c, sparse=True, scope=True, decompose=True
     ),
+    "dense+filters+rerank": lambda c: PipelineConfig(chunker=c, scope=True, rerank="minilm"),
     "hybrid+filters+rerank": lambda c: PipelineConfig(
         chunker=c, sparse=True, scope=True, rerank="minilm"
     ),

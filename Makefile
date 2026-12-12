@@ -11,7 +11,8 @@ corpus:           ## download 3 years of 10-Ks for companies.csv and index them
 	docker compose run --rm api tenk index
 
 eval:             ## score retrievers against eval/golden.yaml
-	docker compose run --rm api tenk eval
+	docker compose run --rm api tenk eval --table retrieval --chunker structured \
+		--variant dense --variant dense+filters --variant hybrid+filters --variant hybrid+filters+rerank
 
 test:
 	uv run pytest -q
