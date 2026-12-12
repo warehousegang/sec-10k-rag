@@ -1,0 +1,31 @@
+"""Runtime settings, read from environment variables (or a local .env file)."""
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # SEC EDGAR requires a descriptive User-Agent with a real contact address:
+    # https://www.sec.gov/os/accessing-edgar-data . There is deliberately no default.
+    sec_user_agent: str = Field(default="", description="e.g. 'my-app you@example.com'")
+    # EDGAR allows at most 10 requests/second; we stay well below that.
+    sec_max_rps: float = 5.0
+
+    database_url: str = "postgresql://rag:rag@localhost:5432/rag"
+    data_dir: Path = Path("data")
+
+    # Arctic-embed-xs: 384-d, 512-token window, close to bge-small-en-v1.5 on MTEB retrieval
+    # but 2.2x faster on CPU (measured on 10-K chunks), which matters for indexing ~110K
+    # chunks per chunker on a small box and for query latency on the demo server.
+    embedding_model: str = "snowflake/snowflake-arctic-embed-xs"
+    embedding_dim: int = 384
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
