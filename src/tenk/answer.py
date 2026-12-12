@@ -24,8 +24,9 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 from urllib.parse import quote
 
-from tenk.llm import ANSWER_MODEL, CallStats, get_llm
+from tenk.llm import ANSWER_MODEL, FAST_MODEL, CallStats, get_llm
 from tenk.retrieval.base import Hit
+from tenk.retrieval.query import find_companies
 
 ABSTAIN = "I don't know based on the filings in this index."
 # Reranker (ms-marco MiniLM cross-encoder) logit below which retrieval counts as weak.
@@ -51,6 +52,31 @@ the fiscal year of the report and where in the report it comes from.
   segment or company is not an answer.
 - Fiscal years are the companies' own labels; a report for fiscal year N also states
   figures for prior years."""
+
+
+# After a decline, a second, cheap call says why in plain words and points at the closest
+# thing the passages do say. It never changes the decision: the answer call above decides,
+# and its prompt (and so every cached and evaluated answer) is untouched.
+EXPLAIN_SYSTEM = """\
+A question about companies' SEC Form 10-K annual reports could not be answered. Below are
+the sections of the reports that match it best. {coverage}
+
+Write at most two short sentences (under 60 words in all):
+1. Why there is no answer. If the question assumes something (an event, deal, product or
+   figure) that the reports never mention, name it, e.g. "Neither Apple's nor Netflix's
+   2024 annual report mentions an acquisition between the two companies." If it asks about
+   a company or year not covered here, or something the reports don't disclose, say so.
+2. Optional: the single closest fact the reports state about the same company and the
+   same thing the question asks about (the same metric for the nearest year, the total
+   given instead of a breakdown). Cite it. Facts about other companies or other topics
+   don't qualify; most of the time, write only the first sentence.
+
+Rules: state only what the reports say, never outside knowledge or whether the premise is
+true in the world. Every figure must come from the reports and be cited. Refer to them only
+as "the reports", "the 10-K" or "<Company>'s <year> annual report", and to coverage as
+"covered here" (never "excerpts", "passages", "sections", "documents" or "the index"), and
+never refer to yourself. Accounting-policy boilerplate is not a useful closest fact.
+Don't start with "I don't know"."""
 
 
 @dataclass
@@ -81,6 +107,27 @@ class Answer:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+@dataclass
+class DeclineNote:
+    """Why there is no answer, with citations to the closest related passage, if any."""
+
+    text: str
+    segments: list[dict] = field(default_factory=list)
+    citations: list[Citation] = field(default_factory=list)
+    llm: CallStats = field(default_factory=CallStats)
+
+
+def coverage_note(conn) -> str:
+    """One sentence naming every company and fiscal year in the index, for EXPLAIN_SYSTEM."""
+    rows = conn.execute(
+        "SELECT ticker, min(company), min(fiscal_year), max(fiscal_year) FROM documents "
+        "GROUP BY ticker ORDER BY ticker"
+    ).fetchall()
+    names = "; ".join(f"{name} ({t}) FY{lo}-{hi}" for t, name, lo, hi in rows)
+    n = len(rows)
+    return f"The reports covered here are the 10-Ks of exactly these {n} companies: {names}."
 
 
 def passage_title(h: Hit) -> str:
@@ -183,6 +230,50 @@ class Answerer:
         answer.top_rerank, answer.llm = top_rerank(hits), stats
         answer.latency_ms = (time.perf_counter() - start) * 1000
         yield "answer", answer
+
+    def explain_decline(
+        self, question: str, answer: Answer, hits: list[Hit], coverage: str = ""
+    ) -> DeclineNote:
+        """Plain-language reason for a decline. Weak retrieval gets a rule-based note (the
+        passages are off-topic, so there is nothing to point at); a model decline gets a
+        short note from the fast model, grounded in the same passages with citations.
+        `coverage` names the companies and years indexed, so it can say a company isn't
+        covered rather than that it saw no passage from it."""
+        if answer.abstain_reason == "weak_retrieval":
+            named = find_companies(question)
+            if not named:
+                return DeclineNote(
+                    "The question doesn't name any of the 50 companies covered "
+                    "here, and nothing in their reports comes close to it."
+                )
+            return DeclineNote(
+                f"Nothing in the {', '.join(named)} reports covered here comes "
+                "close to this question."
+            )
+        hits = hits[: self.max_passages]
+        request = self._request(question, hits)
+        request.update(
+            model=FAST_MODEL,
+            max_tokens=2000,
+            output_config={"effort": "medium"},
+            system=[
+                {
+                    "type": "text",
+                    "text": EXPLAIN_SYSTEM.format(coverage=coverage),
+                    "cache_control": {"type": "ephemeral"},
+                }
+            ],
+        )
+        response, stats = get_llm().create(**request)
+        registry = _Citations(hits)
+        segments, parts = [], []
+        for block in response["content"]:
+            if block["type"] == "text":
+                text, segment = registry.add(block)
+                parts.append(text)
+                segment["citations"] = [asdict(registry.by_n[c["n"]]) for c in segment["citations"]]
+                segments.append(segment)
+        return DeclineNote("".join(parts).strip(), segments, list(registry.by_n.values()), stats)
 
     def _parse(self, question: str, response: dict, hits: list[Hit]) -> Answer:
         registry = _Citations(hits)

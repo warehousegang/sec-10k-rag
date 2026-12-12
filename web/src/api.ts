@@ -94,9 +94,17 @@ export interface Segment {
   citations: Citation[];
 }
 
+export interface DeclineNote {
+  text: string;
+  segments: Segment[];
+  citations: Citation[];
+  suggestions: string[];
+}
+
 export interface Done {
   text: string;
   abstained: boolean;
+  decline: DeclineNote | null;
   abstain_reason: "weak_retrieval" | "model" | null;
   citations: Citation[];
   top_rerank: number | null;

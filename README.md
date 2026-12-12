@@ -236,6 +236,25 @@ passage). Full results and caveats: [RESULTS.md](eval/results/answers/RESULTS.md
   quote (a prior-year table, say) counts against it.
 * The whole run, 152 questions answered and graded, cost $1.92.
 
+**Declines explain themselves.** A bare "I don't know" reads like an error, so every decline
+now carries a short note: one sentence on why (a false premise, a metric the 10-K doesn't
+disclose, a company or year not covered), plus the closest cited fact when there is one, and
+2–3 example questions about the same companies. Claude Haiku writes the note from the same 8
+passages (~$0.001 each); when the score gate fired, the note is rule-based and free. The
+answer call itself is unchanged, so the decline numbers above still hold. `tenk decline-eval`
+regenerates a note for all 47 declines in the eval runs and has Haiku grade them:
+
+| decline notes (47 declines: 32 unanswerable, 15 false declines) | result |
+|---|---|
+| still declined after re-answering | 47/47 |
+| note grounded in the passages it saw (LLM notes) | 45/45 |
+| note doesn't sneak in an answer | 43/45 |
+| cost for all 47 | $0.06 |
+
+The two "answers" are both false declines where the evidence was there: for Costco's
+warehouses outside the U.S. the note subtracts 647 U.S. from 939 total and gets 292, which is
+right. Results in `eval/results/answers/declines/`.
+
 ### What's left
 
 On the golden set, the questions that still miss evidence in the top 10 almost all have the
