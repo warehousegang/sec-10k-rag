@@ -3,21 +3,21 @@
   "n": 30,
   "overall": {
     "company_precision@10": 1.0,
-    "evidence_filings_in_scope": 0.9333,
-    "filing_precision@10": 0.8733,
+    "evidence_filings_in_scope": 1.0,
+    "filing_precision@10": 0.9067,
     "hit@1": 0.3,
-    "hit@10": 0.7333,
-    "hit@20": 0.8333,
-    "hit@5": 0.6333,
-    "mrr": 0.4662,
+    "hit@10": 0.7667,
+    "hit@20": 0.8667,
+    "hit@5": 0.6667,
+    "mrr": 0.4829,
     "ndcg@1": 0.3,
-    "ndcg@10": 0.5105,
-    "ndcg@20": 0.5372,
-    "ndcg@5": 0.4741,
+    "ndcg@10": 0.5316,
+    "ndcg@20": 0.5583,
+    "ndcg@5": 0.4951,
     "recall@1": 0.2833,
-    "recall@10": 0.7,
-    "recall@20": 0.8,
-    "recall@5": 0.6
+    "recall@10": 0.7333,
+    "recall@20": 0.8333,
+    "recall@5": 0.6333
   },
   "by_type": {
     "comparison": {
@@ -80,25 +80,25 @@
     "numeric": {
       "n": 21,
       "company_precision@10": 1.0,
-      "evidence_filings_in_scope": 0.9048,
-      "filing_precision@10": 0.8762,
+      "evidence_filings_in_scope": 1.0,
+      "filing_precision@10": 0.9238,
       "hit@1": 0.2381,
-      "hit@10": 0.6667,
-      "hit@20": 0.7619,
-      "hit@5": 0.5714,
-      "mrr": 0.4041,
+      "hit@10": 0.7143,
+      "hit@20": 0.8095,
+      "hit@5": 0.619,
+      "mrr": 0.4279,
       "ndcg@1": 0.2381,
-      "ndcg@10": 0.4634,
-      "ndcg@20": 0.4878,
-      "ndcg@5": 0.4305,
+      "ndcg@10": 0.4934,
+      "ndcg@20": 0.5178,
+      "ndcg@5": 0.4606,
       "recall@1": 0.2381,
-      "recall@10": 0.6667,
-      "recall@20": 0.7619,
-      "recall@5": 0.5714
+      "recall@10": 0.7143,
+      "recall@20": 0.8095,
+      "recall@5": 0.619
     }
   },
   "latency_ms": {
-    "p50": 10.5,
-    "p95": 16.1
+    "p50": 12.5,
+    "p95": 19.8
   }
 }

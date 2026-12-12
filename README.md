@@ -22,16 +22,16 @@ are within noise; 95% intervals below are paired bootstrap over questions.
 <!-- results:retrieval -->
 | Retriever | recall@5 | recall@10 | recall@20 | mrr | ndcg@10 | hit@1 | right company in top 10 | right filing in top 10 | p50 ms |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| dense [structured] | 0.402 | 0.549 | 0.713 | 0.311 | 0.352 | 0.197 | 0.993 | 0.534 | 7 |
-| bm25 [structured] | 0.295 | 0.402 | 0.492 | 0.251 | 0.276 | 0.197 | 0.805 | 0.425 | 2 |
-| hybrid [structured] | 0.451 | 0.533 | 0.721 | 0.308 | 0.350 | 0.180 | 0.954 | 0.502 | 8 |
-| dense + filters [structured] | 0.516 | 0.713 | 0.828 | 0.417 | 0.474 | 0.295 | 1.000 | 0.992 | 8 |
-| hybrid + filters [structured] | 0.533 | 0.705 | 0.820 | 0.405 | 0.470 | 0.262 | 1.000 | 0.993 | 9 |
-| hybrid + filters + decompose [structured] | 0.533 | 0.689 | 0.795 | 0.418 | 0.470 | 0.279 | 1.000 | 0.992 | 9 |
-| hybrid + rerank:minilm [structured] | 0.508 | 0.647 | 0.779 | 0.395 | 0.439 | 0.262 | 0.971 | 0.523 | 1416 |
-| dense + filters + rerank:minilm [structured] | 0.639 | 0.770 | 0.877 | 0.527 | 0.566 | 0.393 | 1.000 | 0.992 | 1511 |
-| hybrid + filters + rerank:minilm [structured] | 0.631 | 0.770 | 0.918 | 0.533 | 0.569 | 0.393 | 1.000 | 0.992 | 1458 |
-| hybrid + filters + decompose + rerank:minilm [structured] | 0.631 | 0.770 | 0.918 | 0.524 | 0.562 | 0.361 | 1.000 | 0.992 | 1590 |
+| dense [structured] | 0.402 | 0.549 | 0.713 | 0.311 | 0.352 | 0.197 | 0.993 | 0.534 | 8 |
+| bm25 [structured] | 0.295 | 0.402 | 0.492 | 0.251 | 0.276 | 0.197 | 0.805 | 0.425 | 3 |
+| hybrid [structured] | 0.451 | 0.533 | 0.721 | 0.308 | 0.350 | 0.180 | 0.954 | 0.502 | 10 |
+| dense + filters [structured] | 0.516 | 0.713 | 0.828 | 0.417 | 0.474 | 0.295 | 1.000 | 0.992 | 10 |
+| hybrid + filters [structured] | 0.541 | 0.705 | 0.844 | 0.409 | 0.471 | 0.262 | 1.000 | 0.993 | 10 |
+| hybrid + filters + decompose [structured] | 0.533 | 0.689 | 0.811 | 0.420 | 0.471 | 0.279 | 1.000 | 0.992 | 10 |
+| hybrid + rerank:minilm [structured] | 0.508 | 0.647 | 0.779 | 0.395 | 0.439 | 0.262 | 0.971 | 0.523 | 1574 |
+| dense + filters + rerank:minilm [structured] | 0.623 | 0.746 | 0.869 | 0.498 | 0.537 | 0.361 | 1.000 | 0.890 | 1738 |
+| hybrid + filters + rerank:minilm [structured] | 0.615 | 0.746 | 0.910 | 0.509 | 0.542 | 0.361 | 1.000 | 0.910 | 1800 |
+| hybrid + filters + decompose + rerank:minilm [structured] | 0.615 | 0.746 | 0.910 | 0.497 | 0.534 | 0.328 | 1.000 | 0.903 | 1944 |
 <!-- /results:retrieval -->
 
 Recall@10 by question type:
@@ -46,32 +46,32 @@ Recall@10 by question type:
 | hybrid + filters [structured] | 0.714 | 1.000 | 0.429 | 0.700 |
 | hybrid + filters + decompose [structured] | 0.643 | 1.000 | 0.357 | 0.700 |
 | hybrid + rerank:minilm [structured] | 0.286 | 1.000 | 0.643 | 0.650 |
-| dense + filters + rerank:minilm [structured] | 0.500 | 1.000 | 0.643 | 0.800 |
-| hybrid + filters + rerank:minilm [structured] | 0.500 | 1.000 | 0.643 | 0.800 |
-| hybrid + filters + decompose + rerank:minilm [structured] | 0.500 | 1.000 | 0.643 | 0.800 |
+| dense + filters + rerank:minilm [structured] | 0.429 | 1.000 | 0.643 | 0.775 |
+| hybrid + filters + rerank:minilm [structured] | 0.429 | 1.000 | 0.643 | 0.775 |
+| hybrid + filters + decompose + rerank:minilm [structured] | 0.429 | 1.000 | 0.643 | 0.775 |
 <!-- /results:retrieval-by-type -->
 
-What each stage bought, measured against the one before it:
+What each stage bought on the golden set, measured against the one before it:
 
 | Step | recall@10 | MRR | Verdict |
 |---|---|---|---|
 | Baseline: dense | 0.549 | 0.311 | |
-| + ticker/year filters from the question | +0.164 [+0.07, +0.26] | +0.106 [+0.06, +0.15] | **Biggest win.** Right-filing share of the top 10 goes from 0.53 to 0.99. |
-| + BM25 hybrid (RRF) | −0.008 [−0.12, +0.12] | −0.012 | **No measurable gain.** Helps comparisons (0.50 → 0.71), costs numeric (0.75 → 0.70), raises recall@20. |
-| + cross-encoder rerank (top 30) | +0.066 [−0.03, +0.16] | +0.128 [+0.02, +0.23] | **Better ordering**: hit@1 0.26 → 0.39. Costs ~1.5 s per query on CPU. |
-| + per-filing decomposition | −0.016 [−0.04, 0.00] | +0.013 | **No gain**: once filters put both filings in the candidate pool, the misses are passage-level. |
-| **All kept stages vs baseline** | **+0.221 [+0.12, +0.33]** | **+0.222 [+0.12, +0.33]** | Default pipeline: `hybrid+filters+rerank`. |
+| + ticker/year scope from the question | +0.164 [+0.07, +0.26] | +0.106 [+0.06, +0.15] | Large here, but **did not hold up on held-out questions** (below). |
+| + BM25 hybrid (RRF) | −0.008 [−0.12, +0.11] | −0.008 | **No measurable gain.** Raises recall@20; helps comparisons, costs numeric questions. |
+| + cross-encoder rerank (top 30) | +0.041 [−0.07, +0.15] | +0.100 [−0.01, +0.21] | **Better ordering**: hit@1 0.26 → 0.36. The one stage that helped on every question set. Costs ~1.5 s per query on CPU. |
+| + per-filing decomposition | −0.016 [−0.04, 0.00] | +0.011 | **No gain**: once both filings are in the candidate pool, the misses are passage-level. |
+| **All kept stages vs baseline** | **+0.197 [+0.09, +0.31]** | **+0.198 [+0.09, +0.30]** | Default pipeline: `hybrid+filters+rerank`. |
 
 ### Chunking: what actually helps
 
 <!-- results:chunking -->
 | Retriever | recall@5 | recall@10 | recall@20 | mrr | ndcg@10 | hit@1 | right company in top 10 | right filing in top 10 | p50 ms |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| dense [fixed] | 0.287 | 0.385 | 0.533 | 0.197 | 0.227 | 0.098 | 0.867 | 0.343 | 24 |
-| dense [structured_nohdr] | 0.303 | 0.361 | 0.426 | 0.209 | 0.237 | 0.131 | 0.787 | 0.325 | 8 |
-| dense [structured] | 0.402 | 0.549 | 0.713 | 0.311 | 0.352 | 0.197 | 0.993 | 0.534 | 7 |
-| dense + filters [fixed] | 0.467 | 0.574 | 0.697 | 0.339 | 0.376 | 0.213 | 1.000 | 0.993 | 12 |
-| dense + filters [structured_nohdr] | 0.410 | 0.533 | 0.623 | 0.314 | 0.357 | 0.197 | 1.000 | 0.992 | 9 |
+| dense [fixed] | 0.287 | 0.385 | 0.533 | 0.197 | 0.227 | 0.098 | 0.867 | 0.343 | 66 |
+| dense [structured_nohdr] | 0.303 | 0.361 | 0.426 | 0.209 | 0.237 | 0.131 | 0.787 | 0.325 | 97 |
+| dense [structured] | 0.402 | 0.549 | 0.713 | 0.311 | 0.352 | 0.197 | 0.993 | 0.534 | 8 |
+| dense + filters [fixed] | 0.467 | 0.574 | 0.697 | 0.339 | 0.376 | 0.213 | 1.000 | 0.993 | 16 |
+| dense + filters [structured_nohdr] | 0.410 | 0.533 | 0.607 | 0.313 | 0.357 | 0.197 | 1.000 | 0.992 | 20 |
 | dense + filters [structured] | 0.516 | 0.713 | 0.828 | 0.417 | 0.474 | 0.295 | 1.000 | 0.992 | 9 |
 <!-- /results:chunking -->
 
@@ -100,39 +100,44 @@ It separates the two things milestone 1's comparison mixed together:
 
 ### Held-out check
 
-After the pipeline was frozen, 30 more questions were written (`eval/heldout.yaml`) from
-filings and sections the golden set doesn't use, mostly 2023 and 2024 reports, and scored
-without changing anything:
+The golden set was used to develop the pipeline, so two held-out sets were written after
+it was frozen, from filings and sections the golden set doesn't use (mostly 2023 and 2024
+reports), and committed before being scored:
 
-<!-- results:heldout -->
-| Retriever | recall@5 | recall@10 | recall@20 | mrr | ndcg@10 | hit@1 | right company in top 10 | right filing in top 10 | p50 ms |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| dense [structured] | 0.667 | 0.717 | 0.783 | 0.413 | 0.465 | 0.267 | 1.000 | 0.537 | 10 |
-| dense + filters [structured] | 0.633 | 0.700 | 0.850 | 0.473 | 0.503 | 0.333 | 1.000 | 0.877 | 8 |
-| hybrid + filters [structured] | 0.600 | 0.700 | 0.800 | 0.466 | 0.510 | 0.300 | 1.000 | 0.873 | 10 |
-| hybrid + filters + rerank:minilm [structured] | 0.583 | 0.750 | 0.900 | 0.500 | 0.545 | 0.367 | 1.000 | 0.873 | 1529 |
-<!-- /results:heldout -->
+| Question set | n | Baseline recall@10 | Full pipeline recall@10 | Δ recall@10 | Δ MRR | Scope filters alone, Δ recall@10 |
+|---|---:|---:|---:|---|---|---|
+| golden (development) | 61 | 0.549 | 0.746 | +0.197 [+0.09, +0.31] | +0.198 [+0.09, +0.30] | +0.164 [+0.07, +0.26] |
+| held-out 1 (now development, see below) | 30 | 0.717 | 0.817 | +0.100 [−0.07, +0.27] | +0.132 [−0.02, +0.28] | +0.017 [−0.08, +0.12] |
+| held-out 2 | 29 | 0.862 | 0.897 | +0.034 [−0.10, +0.17] | +0.018 [−0.12, +0.16] | −0.069 [−0.21, +0.07] |
 
-**The filter gain did not hold up.** On these questions recall@10 is flat with filters
-(−0.017, CI −0.13 to +0.10) and the full pipeline is +0.033 recall@10 and +0.087 MRR, both
-with intervals spanning zero. The rules caused two misses that the unfiltered baseline got:
+What this says:
 
-* "Starbucks ... in **FY25**": the year parser only reads four-digit years, so the question
-  fell back to the latest report (FY2026) and excluded the right one.
-* "What gas capacity is Chevron targeting with ... Tamar?": no year, so only the latest
-  report was searched, but the fact appears only in the 2024 report.
-
-Both are fixable (two-digit fiscal years; treat "latest" as a preference that boosts the
-newest filing instead of a hard filter). Making those fixes turns this set into a
-development set, so a fresh held-out set has to be written after them. Two lessons stand
-regardless: hard filters from rules are brittle in exactly the cases a dev set doesn't
-contain, and the 0.16 recall gain on the golden set was partly the golden set's own
-phrasing.
+* **The scope filters are where the golden-set gain came from, and they don't generalise.**
+  The first held-out set exposed two flaws: "FY25" wasn't parsed, and a question with no
+  year was hard-filtered to the latest report even when the fact was only in an older one.
+  Both are fixed (two-digit fiscal years; with no year, all of the company's reports are
+  searched and the latest is preferred through extra fused rankings rather than a filter).
+  That made held-out 1 a development set, so held-out 2 was written next. On it, scope
+  filtering still costs three questions: a year in the question that describes the fact
+  rather than the report ("committed to deliver gas from 2024 through 2026", found in the
+  2023 report), and two questions with no year whose labelled evidence is in an older
+  report while the latest report states a newer figure. The last two are arguably label
+  problems (an undated question should be answered from the latest report), but that is the
+  point: rule-based scoping makes confident decisions the question doesn't support.
+* **The questions are easier than the golden set.** Held-out questions are mostly single
+  MD&A sentences with distinctive terms, so the baseline already finds 86% of the evidence
+  on held-out 2. The golden set has more table lookups, comparisons and multi-hop questions.
+* **Reranking is the stage that held up.** It improved recall@10 and MRR on all three sets,
+  though on the held-out sets alone the intervals include zero.
+* Net: the pipeline is at least as good as the baseline everywhere, with a large, real gain
+  on the harder golden questions, but this evaluation does not support claiming that the
+  scope rules generalise. Letting an LLM decide scope (and whether to filter at all) and
+  measuring it on held-out 2 is the next experiment.
 
 ### What's left
 
-18 questions still miss some evidence in the top 10 (10 miss all of it), and every one of
-them has the right filing at rank 1 but the wrong passage. Most are paraphrase gaps: "workforce" or "headcount" in the question
+On the golden set, the questions that still miss evidence in the top 10 almost all have the
+right filing at rank 1 but the wrong passage. Most are paraphrase gaps: "workforce" or "headcount" in the question
 against "employed approximately 223,000 people" in the filing, or a comparison question
 whose wording fits neither company's passage. A real query rewriter (one sub-question per
 company or year, phrased the way a filing would say it) is the next thing to try. That needs
@@ -141,7 +146,7 @@ an LLM call, which arrives with milestone 3.
 The filters are rules: an alias table for the 50 companies and a year parser. They were
 checked against this golden set, and one rule was added after a miss (a bare "2025" for a
 January year-end company reaches both annual reports that overlap 2025), so their score
-here is optimistic, which the held-out check above confirms.
+here is optimistic; the held-out check above measures by how much.
 
 ## How it works
 
