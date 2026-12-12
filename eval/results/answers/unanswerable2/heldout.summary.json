@@ -1,0 +1,29 @@
+{
+  "retriever": "hybrid + filters + rerank:minilm [structured]",
+  "min_rerank": -3.0,
+  "k": 8,
+  "n": 20,
+  "n_answerable": 0,
+  "n_unanswerable": 20,
+  "correct": null,
+  "correct_or_partial": null,
+  "false_abstention": null,
+  "correct_abstention": 1.0,
+  "correct_when_answered": null,
+  "relevance": null,
+  "faithfulness": null,
+  "fully_faithful": null,
+  "citation_support": null,
+  "citation_precision": null,
+  "evidence_cited": null,
+  "evidence_in_passages": null,
+  "answer_cost_usd_mean": 0.0097,
+  "grading_cost_usd_total": 0.0,
+  "by_type": {
+    "unanswerable": {
+      "n": 20,
+      "abstained": 1.0,
+      "correct": null
+    }
+  }
+}

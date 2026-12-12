@@ -114,6 +114,118 @@ def run_evaluation(
         readme.write_text(text)
 
 
+@app.command()
+def compare(
+    base: Path,
+    others: list[Path],
+    metric: list[str] = typer.Option(["recall@10", "mrr"]),
+) -> None:
+    """Paired bootstrap of each run in OTHERS against BASE (eval/results/*.questions.jsonl)."""
+    from tenk.eval.compare import load_scores, paired_bootstrap
+
+    for m in metric:
+        a = load_scores(base, m)
+        typer.echo(f"{m}: base {base.stem} = {sum(a.values()) / len(a):.3f} (n={len(a)})")
+        for other in others:
+            mean, lo, hi = paired_bootstrap(a, load_scores(other, m))
+            typer.echo(f"  {other.stem}: {mean:+.3f} [{lo:+.3f}, {hi:+.3f}]")
+
+
+@app.command()
+def ask(question: str, variant: str = "", chunker: str = "structured", k: int = 8) -> None:
+    """Answer one question with citations (needs TENK_ANTHROPIC_API_KEY)."""
+    from tenk.answer import Answerer
+    from tenk.db import connect
+    from tenk.retrieval.pipeline import DEFAULT_VARIANT, VARIANTS, RetrievalPipeline
+
+    with connect() as conn:
+        pipeline = RetrievalPipeline(conn, VARIANTS[variant or DEFAULT_VARIANT](chunker))
+        hits = pipeline.search(question, k)
+    a = Answerer().answer(question, hits)
+    typer.echo(a.text + "\n")
+    for c in a.citations:
+        typer.echo(f"[{c.n}] {c.ticker} FY{c.fiscal_year} Item {c.item} p.{c.page}: "
+                   f"\"{c.cited_text[:120]}\"\n    {c.url}")  # fmt: skip
+    cost = a.llm.cost_usd + pipeline.last_trace.llm.cost_usd
+    typer.echo(f"\nabstained={a.abstained} ({a.abstain_reason})  top_rerank={a.top_rerank}"
+               f"  cost=${cost:.4f}  {a.latency_ms:.0f} ms")  # fmt: skip
+
+
+@app.command("answer-eval")
+def answer_eval(
+    golden: list[Path] = typer.Option([Path("eval/golden.yaml")]),
+    variant: str = typer.Option("", help="Retrieval preset; default is DEFAULT_VARIANT."),
+    chunker: str = "structured",
+    min_rerank: float | None = typer.Option(None, help="Override the abstention threshold."),
+    no_gate: bool = typer.Option(False, help="Disable the retrieval-score abstention gate."),
+    k: int = typer.Option(8, help="Passages given to the answering model."),
+    name: str = typer.Option("", help="Results file name (default: derived from settings)."),
+    out: Path = typer.Option(Path("eval/results/answers")),
+    workers: int = 6,
+) -> None:
+    """Answer every golden question and grade the answers (see tenk/eval/answers.py)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from tenk.answer import DEFAULT_MIN_RERANK, Answerer
+    from tenk.db import connect
+    from tenk.eval.answers import score_answer, summarize_answers, write_results
+    from tenk.eval.golden import load_golden
+    from tenk.retrieval.pipeline import DEFAULT_VARIANT, VARIANTS, RetrievalPipeline
+
+    threshold = None if no_gate else (DEFAULT_MIN_RERANK if min_rerank is None else min_rerank)
+    answerer = Answerer(min_rerank=threshold)
+    for path in golden:
+        questions = load_golden(path)
+        retrieved = []
+        with connect() as conn:
+            pipeline = RetrievalPipeline(conn, VARIANTS[variant or DEFAULT_VARIANT](chunker))
+            for q in questions:
+                retrieved.append((pipeline.search(q.question, k), pipeline.last_trace.llm))
+
+        def run(item):
+            q, (hits, scope_cost) = item
+            a = answerer.answer(q.question, hits)
+            a.llm.add(scope_cost)
+            return score_answer(q, a, {h.chunk_id: h for h in hits})
+
+        with ThreadPoolExecutor(workers) as pool:
+            results = list(pool.map(run, zip(questions, retrieved, strict=True)))
+        summary = {"retriever": pipeline.name, "min_rerank": threshold, "k": k,
+                   **summarize_answers(results)}  # fmt: skip
+        slug = name or f"{variant or DEFAULT_VARIANT}_gate{threshold}".replace("+", "_")
+        write_results(results, summary, out / path.stem, slug)
+        typer.echo(f"{path.stem}: " + json.dumps({k: v for k, v in summary.items()
+                                                    if k != "by_type"}))  # fmt: skip
+
+
+@app.command("abstain-sweep")
+def abstain_sweep(
+    golden: list[Path] = typer.Option([Path("eval/golden.yaml")]),
+    variant: str = "",
+    chunker: str = "structured",
+) -> None:
+    """Top reranker score of answerable vs unanswerable questions, per threshold (no LLM)."""
+    from tenk.db import connect
+    from tenk.eval.golden import load_golden
+    from tenk.retrieval.pipeline import DEFAULT_VARIANT, VARIANTS, RetrievalPipeline
+
+    rows = []
+    with connect() as conn:
+        pipeline = RetrievalPipeline(conn, VARIANTS[variant or DEFAULT_VARIANT](chunker))
+        for path in golden:
+            for q in load_golden(path):
+                hits = pipeline.search(q.question, 8)
+                rows.append((q.answerable, max(h.debug.get("rerank", -99) for h in hits)))
+    ans = sorted(s for a, s in rows if a)
+    una = sorted(s for a, s in rows if not a)
+    typer.echo(f"answerable n={len(ans)}  unanswerable n={len(una)}")
+    typer.echo("threshold  abstain(unanswerable)  abstain(answerable)")
+    for t in [x / 2 for x in range(-12, 9)]:
+        typer.echo(f"{t:>9.1f}  {sum(s < t for s in una) / max(len(una), 1):>21.2f}"
+                   f"  {sum(s < t for s in ans) / max(len(ans), 1):>19.2f}")  # fmt: skip
+    typer.echo("unanswerable scores: " + ", ".join(f"{s:.2f}" for s in una))
+
+
 @app.command("check-golden")
 def check_golden(golden: Path = typer.Option(Path("eval/golden.yaml"))) -> None:
     """Verify every evidence quote can be found in its filing (catches typos and wrong years)."""

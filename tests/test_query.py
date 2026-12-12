@@ -28,7 +28,8 @@ def test_two_digit_fiscal_years():
 
 
 class _Resolver(ScopeResolver):
-    def __init__(self):
+    def __init__(self, soft_years: bool = False):
+        self.soft_years = soft_years
         ends = {("MSFT", 2025): date(2025, 6, 30), ("MSFT", 2026): date(2026, 6, 30),
                 ("KO", 2024): date(2024, 12, 31), ("KO", 2025): date(2025, 12, 31)}  # fmt: skip
         self.period_end = ends
@@ -49,6 +50,12 @@ def test_no_year_searches_every_filing_and_prefers_the_latest():
     s = r.resolve("How many people work at Coca-Cola?")
     assert s.filings == [("KO", 2024), ("KO", 2025)] and s.year_defaulted
     assert s.preferred_doc_ids == [r.filings["KO"][2025]]
+
+
+def test_soft_years_prefer_the_named_filing_without_excluding_others():
+    s = _Resolver(soft_years=True).resolve("Coca-Cola employees in 2024")
+    assert s.filings == [("KO", 2024), ("KO", 2025)] and not s.year_defaulted
+    assert s.preferred_doc_ids == [_Resolver().filings["KO"][2024]]
 
 
 def _hit(i: int) -> Hit:
@@ -74,3 +81,39 @@ def test_sub_queries_drop_the_other_company():
         without_other_companies(q, "META")
         == "Which had more employees at the end of 2025, or Meta?"
     )
+
+
+class _LLMResolver(_Resolver):
+    def __init__(self, decision):
+        super().__init__()
+        self.system, self.decision = "", decision
+
+    def resolve(self, question, prefer_latest=True):
+        import tenk.retrieval.llm_scope as m
+
+        class Fake:
+            def json(_, **kw):
+                return self.decision, m.CallStats()
+
+        orig, m.get_llm = m.get_llm, lambda: Fake()
+        try:
+            return m.LLMScopeResolver.resolve(self, question, prefer_latest)
+        finally:
+            m.get_llm = orig
+
+
+def test_llm_scope_filters_hard_only_when_certain():
+    certain = _LLMResolver({"companies": ["KO"], "fiscal_years": [2024],
+                            "year_certainty": "certain"}).resolve("q")
+    assert certain.filings == [("KO", 2024)] and certain.preferred_doc_ids == []
+    likely = _LLMResolver({"companies": ["KO"], "fiscal_years": [2024],
+                           "year_certainty": "likely"}).resolve("q")
+    assert likely.filings == [("KO", 2024), ("KO", 2025)]
+    assert likely.preferred_doc_ids == [_Resolver().filings["KO"][2024]]
+
+
+def test_llm_scope_ignores_unknown_tickers_and_defaults_to_latest():
+    s = _LLMResolver({"companies": ["F", "KO"], "fiscal_years": [],
+                      "year_certainty": "none"}).resolve("q")
+    assert s.tickers == ["KO"] and s.year_defaulted
+    assert s.preferred_doc_ids == [_Resolver().filings["KO"][2025]]

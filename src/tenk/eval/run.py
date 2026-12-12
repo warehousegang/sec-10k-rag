@@ -25,6 +25,7 @@ class QuestionResult:
     latency_ms: float
     metrics: dict[str, float]
     retrieved: list[dict]  # top hits with the evidence items each one supports
+    scope: dict | None = None  # the LLM's scope decision, when one was made
 
 
 def evaluate_question(retriever: Retriever, q: GoldenQuestion, k_max: int) -> QuestionResult:
@@ -53,6 +54,9 @@ def evaluate_question(retriever: Retriever, q: GoldenQuestion, k_max: int) -> Qu
             (h.ticker, h.fiscal_year) in filings for h in top
         ) / len(top)
     trace = getattr(retriever, "last_trace", None)
+    if trace is not None and trace.llm.calls:
+        metrics["llm_cost_usd"] = trace.llm.cost_usd
+        metrics["llm_ms"] = trace.llm.latency_ms
     if trace is not None and trace.scope.get("tickers"):
         in_scope = {tuple(f) for f in trace.scope["filings"]}
         metrics["evidence_filings_in_scope"] = len(filings & in_scope) / len(filings)
@@ -64,7 +68,10 @@ def evaluate_question(retriever: Retriever, q: GoldenQuestion, k_max: int) -> Qu
          "supports": sorted(rel), "preview": h.text[:160]}
         for r, (h, rel) in enumerate(zip(hits, relevance, strict=True))
     ]  # fmt: skip
-    return QuestionResult(q.id, q.type, q.question, latency_ms, metrics, retrieved)
+    result = QuestionResult(q.id, q.type, q.question, latency_ms, metrics, retrieved)
+    if trace is not None and "llm_decision" in trace.scope:
+        result.scope = trace.scope
+    return result
 
 
 def summarize(results: list[QuestionResult]) -> dict:

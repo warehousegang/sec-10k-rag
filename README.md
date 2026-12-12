@@ -7,9 +7,9 @@ tech, finance, healthcare, energy, industrials and consumer), about 18,000 pages
 HTML with roughly 16,800 tables. Every retrieval change is scored against a fixed golden
 question set before it is called an improvement.
 
-> **Status: milestone 2 of 5** (ingestion and evaluation harness; hybrid retrieval, filters
-> and reranking, each measured). Grounded answers with citations, the demo UI and deployment
-> come next; see [Roadmap](#roadmap).
+> **Status: milestone 3 of 5** (ingestion and evaluation harness; hybrid retrieval, filters
+> and reranking, each measured; cited answers from Claude with abstention, graded). The demo
+> UI and deployment come next; see [Roadmap](#roadmap).
 
 ## Results
 
@@ -131,8 +131,57 @@ What this says:
   though on the held-out sets alone the intervals include zero.
 * Net: the pipeline is at least as good as the baseline everywhere, with a large, real gain
   on the harder golden questions, but this evaluation does not support claiming that the
-  scope rules generalise. Letting an LLM decide scope (and whether to filter at all) and
-  measuring it on held-out 2 is the next experiment.
+  scope rules generalise. Letting an LLM decide scope is measured next.
+
+### Does an LLM decide scope better than the rules?
+
+The plan, variants and decision rule were committed before the first model call
+([PLAN.md](eval/results/scope/PLAN.md)); full results in
+[RESULTS.md](eval/results/scope/RESULTS.md). Haiku reads the question and returns the
+companies, the fiscal years and how certain it is that the question pins the report; only a
+certain year becomes a hard filter. A no-LLM control softens every year the same way.
+
+| Set | n | Rules (default) | Soft-year control | Haiku scope | Haiku − rules, recall@10 | Haiku − rules, MRR |
+|---|---:|---:|---:|---:|---|---|
+| held-out 2 | 29 | 0.897 | 0.879 | 0.914 | +0.017 [−0.05, +0.10] | −0.079 [−0.16, −0.01] |
+| golden (dev) | 61 | 0.746 | 0.730 | 0.746 | +0.000 [+0.00, +0.00] | −0.036 [−0.07, −0.01] |
+| held-out 1 (dev) | 30 | 0.817 | 0.767 | 0.717 | −0.100 [−0.20, −0.02] | −0.163 [−0.26, −0.08] |
+
+**Rules stay the default.** Haiku scope fixed the one held-out miss the plan targeted (a
+year that describes a commitment, not the report) but treats "in 2024" as uncertain, since
+the next report also discusses 2024; the neighbouring reports then crowd out the evidence.
+MRR drops on every set, and the soft control shows most of that cost comes from soft year
+filtering rather than from the model. It cost about $0.0001 and 800 ms per query.
+
+### Cited answers and abstention
+
+The default pipeline's top 8 passages go to Claude Sonnet as document blocks, so each
+citation carries the exact text it points to and links to that sentence on sec.gov. The
+system declines ("I don't know") when the top rerank score is very low or when the model
+finds the passages don't answer the question. Grading: Claude Haiku for correctness and
+per-claim support; citation precision is deterministic (the gold quote must be in the cited
+passage). Full results and caveats: [RESULTS.md](eval/results/answers/RESULTS.md).
+
+| Metric | golden (dev) | held-out 1 (dev) | held-out 2 | unanswerable 2 (held-out) |
+|---|---:|---:|---:|---:|
+| answerable / unanswerable | 61 / 12 | 30 / 0 | 29 / 0 | 0 / 20 |
+| correct | 0.721 | 0.700 | 0.931 | |
+| correct when it answered | 0.846 | 0.840 | 0.964 | |
+| declined an answerable question | 0.148 | 0.167 | 0.034 | |
+| declined an unanswerable question | 1.000 | | | 1.000 |
+| faithfulness (claims supported by the passages) | 1.000 | 0.992 | 0.986 | |
+| citation support (claim supported by its own citation) | 0.857 | 0.828 | 0.809 | |
+| citation precision (cited passage holds gold evidence) | 0.638 | 0.631 | 0.720 | |
+| cost per answer | $0.012 | $0.013 | $0.012 | $0.010 |
+
+* **It declined all 32 unanswerable questions** and almost every claim is grounded in a
+  retrieved passage. The model did nearly all of that: the score gate caught 1 of 32.
+* **Wrong declines are a retrieval problem.** In 10 of 15, the evidence wasn't in the 8
+  passages; in the other 5 (mostly comparisons) only half of it was. Six are headcount
+  questions, the paraphrase gap below. Better recall would turn these into answers.
+* **Citation precision is a lower bound**: correct supporting context without the gold
+  quote (a prior-year table, say) counts against it.
+* The whole run, 152 questions answered and graded, cost $1.92.
 
 ### What's left
 
@@ -279,6 +328,19 @@ tenk eval --table chunking --chunker fixed --chunker structured_nohdr --chunker 
   --variant dense --variant dense+filters --readme README.md
 ```
 
+Answers need an Anthropic API key in `TENK_ANTHROPIC_API_KEY` (or `ANTHROPIC_API_KEY`).
+Every Claude response is cached in `data/llm_cache.sqlite` by request hash, so re-running an
+evaluation is free; `TENK_LLM_OFFLINE=1` replays the cache only. Cost per call is logged.
+
+```bash
+tenk ask "What was Apple's total net sales in fiscal 2024?"
+tenk answer-eval --golden eval/golden.yaml --golden eval/heldout.yaml --name dev
+tenk answer-eval --golden eval/heldout2.yaml --golden eval/unanswerable2.yaml --name heldout
+tenk eval --golden eval/heldout2.yaml --chunker structured --out eval/results/scope/heldout2 \
+  --variant dense --variant hybrid+filters+rerank --variant hybrid+softfilters+rerank \
+  --variant hybrid+llmscope+rerank   # scope experiment, per set
+```
+
 Indexing all 112,801 chunks (both strategies) took about 70 minutes on 4 CPU cores.
 
 ## Known limitations
@@ -288,6 +350,11 @@ Indexing all 112,801 chunks (both strategies) took about 70 minutes on 4 CPU cor
   is retrievable but its column can be ambiguous without the header row.
 * Reranking adds ~1.5 s per query on 4 vCPUs (MiniLM-L6 cross-encoder over 30 passages).
   A GPU, a smaller candidate pool or a distilled reranker would cut that.
+* Citation links use sec.gov text fragments. A citation inside a table quotes the Markdown
+  rendering (`| 2024 | 2023 |`), which isn't the page's text, so those links open the filing
+  without highlighting the passage.
+* Answers decline when retrieval misses half of a comparison instead of answering the half
+  they have; 15% of answerable dev questions are declined.
 * The golden set was written by one person against filings they had read, so it can lean
   toward facts stated in a single sentence. Multi-hop and comparison questions are the
   counterweight, and it will grow.
@@ -298,7 +365,8 @@ Indexing all 112,801 chunks (both strategies) took about 70 minutes on 4 CPU cor
 2. ~~Hybrid search, metadata filters, reranking and decomposition, each measured against the
    baseline~~
    (Next: LLM query rewriting for paraphrase gaps, and a held-out question set.)
-3. Answers from Claude with inline citations to exact passages, and abstention when
-   retrieval is weak; faithfulness and citation accuracy metrics
+3. ~~Answers from Claude with inline citations to exact passages, and abstention when
+   retrieval is weak; faithfulness and citation accuracy metrics~~
+   (LLM-decided query scope measured and not adopted; see above.)
 4. Demo UI showing the retrieval trace beside each answer
 5. Deployment with streaming, caching, rate limits and a spend cap; write-up
