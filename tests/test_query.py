@@ -103,17 +103,20 @@ class _LLMResolver(_Resolver):
 
 
 def test_llm_scope_filters_hard_only_when_certain():
-    certain = _LLMResolver({"companies": ["KO"], "fiscal_years": [2024],
-                            "year_certainty": "certain"}).resolve("q")
+    certain = _LLMResolver(
+        {"companies": ["KO"], "fiscal_years": [2024], "year_certainty": "certain"}
+    ).resolve("q")
     assert certain.filings == [("KO", 2024)] and certain.preferred_doc_ids == []
-    likely = _LLMResolver({"companies": ["KO"], "fiscal_years": [2024],
-                           "year_certainty": "likely"}).resolve("q")
+    likely = _LLMResolver(
+        {"companies": ["KO"], "fiscal_years": [2024], "year_certainty": "likely"}
+    ).resolve("q")
     assert likely.filings == [("KO", 2024), ("KO", 2025)]
     assert likely.preferred_doc_ids == [_Resolver().filings["KO"][2024]]
 
 
 def test_llm_scope_ignores_unknown_tickers_and_defaults_to_latest():
-    s = _LLMResolver({"companies": ["F", "KO"], "fiscal_years": [],
-                      "year_certainty": "none"}).resolve("q")
+    s = _LLMResolver(
+        {"companies": ["F", "KO"], "fiscal_years": [], "year_certainty": "none"}
+    ).resolve("q")
     assert s.tickers == ["KO"] and s.year_defaulted
     assert s.preferred_doc_ids == [_Resolver().filings["KO"][2025]]

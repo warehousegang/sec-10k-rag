@@ -6,26 +6,62 @@ from tenk.retrieval.base import Hit
 
 
 def _hit(i: int, text: str, rerank: float = 3.0) -> Hit:
-    h = Hit(i, rerank, "KO", "Coca-Cola Co", 2025, "acc", "7", "Results", 40, 40, "text", text,
-            "https://www.sec.gov/Archives/edgar/data/21344/ko-20251231.htm")
+    h = Hit(
+        i,
+        rerank,
+        "KO",
+        "Coca-Cola Co",
+        2025,
+        "acc",
+        "7",
+        "Results",
+        40,
+        40,
+        "text",
+        text,
+        "https://www.sec.gov/Archives/edgar/data/21344/ko-20251231.htm",
+    )
     h.debug["rerank"] = rerank
     return h
 
 
 def _response(blocks):
-    return {"content": blocks, "usage": {"input_tokens": 10, "output_tokens": 5},
-            "stop_reason": "end_turn"}
+    return {
+        "content": blocks,
+        "usage": {"input_tokens": 10, "output_tokens": 5},
+        "stop_reason": "end_turn",
+    }
 
 
 def test_citations_become_numbered_markers_with_exact_quotes():
     hits = [_hit(1, "Net revenues grew 3% to $47.1 billion."), _hit(2, "We employ 69,700 people.")]
-    response = _response([
-        {"type": "text", "text": "Revenue rose 3% to $47.1 billion", "citations": [
-            {"type": "char_location", "document_index": 0, "cited_text": "Net revenues grew 3% to $47.1 billion."}]},
-        {"type": "text", "text": ", and it had 69,700 employees", "citations": [
-            {"type": "char_location", "document_index": 1, "cited_text": "We employ 69,700 people."}]},
-        {"type": "text", "text": "."},
-    ])
+    response = _response(
+        [
+            {
+                "type": "text",
+                "text": "Revenue rose 3% to $47.1 billion",
+                "citations": [
+                    {
+                        "type": "char_location",
+                        "document_index": 0,
+                        "cited_text": "Net revenues grew 3% to $47.1 billion.",
+                    }
+                ],
+            },
+            {
+                "type": "text",
+                "text": ", and it had 69,700 employees",
+                "citations": [
+                    {
+                        "type": "char_location",
+                        "document_index": 1,
+                        "cited_text": "We employ 69,700 people.",
+                    }
+                ],
+            },
+            {"type": "text", "text": "."},
+        ]
+    )
     a = Answerer()._parse("q", response, hits)
     assert a.text == "Revenue rose 3% to $47.1 billion[1], and it had 69,700 employees[2]."
     assert [c.chunk_id for c in a.citations] == [1, 2]
@@ -37,10 +73,16 @@ def test_citations_become_numbered_markers_with_exact_quotes():
 def test_repeated_citation_reuses_its_number():
     hits = [_hit(1, "A fact.")]
     cite = {"type": "char_location", "document_index": 0, "cited_text": "A fact."}
-    a = Answerer()._parse("q", _response([
-        {"type": "text", "text": "One", "citations": [cite]},
-        {"type": "text", "text": " two", "citations": [cite]},
-    ]), hits)
+    a = Answerer()._parse(
+        "q",
+        _response(
+            [
+                {"type": "text", "text": "One", "citations": [cite]},
+                {"type": "text", "text": " two", "citations": [cite]},
+            ]
+        ),
+        hits,
+    )
     assert a.text == "One[1] two[1]" and len(a.citations) == 1
 
 
@@ -86,8 +128,9 @@ def test_llm_cache_replays_without_the_api(tmp_path):
     _, first = llm.create(**body)
     _, second = llm.create(**body)
     assert len(calls) == 1 and first.cached == 0 and second.cached == 1
-    assert second.cost_usd == 0 and first.cost_usd == cost_usd("claude-haiku-5-5", {
-        "input_tokens": 10, "output_tokens": 5})
+    assert second.cost_usd == 0 and first.cost_usd == cost_usd(
+        "claude-haiku-5-5", {"input_tokens": 10, "output_tokens": 5}
+    )
 
 
 def test_stream_replays_a_cached_answer_with_numbered_segments(tmp_path, monkeypatch):
@@ -97,16 +140,38 @@ def test_stream_replays_a_cached_answer_with_numbered_segments(tmp_path, monkeyp
     import tenk.llm
 
     hits = [_hit(1, "Net revenues grew 3% to $47.1 billion."), _hit(2, "We employ 69,700 people.")]
-    response = _response([
-        {"type": "text", "text": "Revenue rose 3%", "citations": [
-            {"type": "char_location", "document_index": 0, "cited_text": "Net revenues grew 3% to $47.1 billion."}]},
-        {"type": "text", "text": " and it had 69,700 employees.", "citations": [
-            {"type": "char_location", "document_index": 1, "cited_text": "We employ 69,700 people."}]},
-    ])
+    response = _response(
+        [
+            {
+                "type": "text",
+                "text": "Revenue rose 3%",
+                "citations": [
+                    {
+                        "type": "char_location",
+                        "document_index": 0,
+                        "cited_text": "Net revenues grew 3% to $47.1 billion.",
+                    }
+                ],
+            },
+            {
+                "type": "text",
+                "text": " and it had 69,700 employees.",
+                "citations": [
+                    {
+                        "type": "char_location",
+                        "document_index": 1,
+                        "cited_text": "We employ 69,700 people.",
+                    }
+                ],
+            },
+        ]
+    )
     llm = LLM(cache_path=tmp_path / "c.sqlite", offline=True)
     answerer = Answerer()
-    llm._db.execute("INSERT INTO responses VALUES (?, ?, ?, ?, ?, ?)",
-                    (llm._key(answerer._request("q", hits)), "m", json.dumps(response), 0, 0, 0))
+    llm._db.execute(
+        "INSERT INTO responses VALUES (?, ?, ?, ?, ?, ?)",
+        (llm._key(answerer._request("q", hits)), "m", json.dumps(response), 0, 0, 0),
+    )
     monkeypatch.setattr(tenk.answer, "get_llm", lambda: llm)
     monkeypatch.setattr(tenk.llm, "REPLAY_SECONDS_PER_WORD", 0)
 
