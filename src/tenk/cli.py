@@ -199,6 +199,62 @@ def answer_eval(
                                                     if k != "by_type"}))  # fmt: skip
 
 
+@app.command("decline-eval")
+def decline_eval(
+    results: Path = typer.Option(Path("eval/results/answers")),
+    out: Path = typer.Option(Path("eval/results/answers/declines")),
+) -> None:
+    """Write and grade the explanation note for every question the system declined."""
+    from dataclasses import asdict
+
+    from tenk.answer import Answerer, coverage_note
+    from tenk.db import connect
+    from tenk.eval.declines import grade_note
+    from tenk.retrieval.pipeline import DEFAULT_VARIANT, VARIANTS, RetrievalPipeline
+
+    declined = []
+    for path in sorted(results.glob("*/*.answers.jsonl")):
+        for line in path.read_text().splitlines():
+            r = json.loads(line)
+            if r["answer"]["abstained"]:
+                declined.append((path.parent.name, r))
+    answerer, rows, cost = Answerer(), [], 0.0
+    with connect() as conn:
+        coverage = coverage_note(conn)
+        pipeline = RetrievalPipeline(conn, VARIANTS[DEFAULT_VARIANT]("structured"))
+        for qset, r in declined:
+            hits = pipeline.search(r["question"], 30)[: answerer.max_passages]
+            answer = answerer.answer(r["question"], hits)  # cached; the decision is unchanged
+            note = answerer.explain_decline(r["question"], answer, hits, coverage)
+            grade, stats = grade_note(r["question"], note, hits) if note.segments else ({}, None)
+            cost += note.llm.cost_usd + (stats.cost_usd if stats else 0)
+            rows.append({"set": qset, "id": r["id"], "question": r["question"],
+                         "answerable": r["answerable"], "still_declined": answer.abstained,
+                         "note": note.text, "citations": [asdict(c) for c in note.citations],
+                         "grade": grade})  # fmt: skip
+    graded = [x for x in rows if x["grade"]]
+
+    def share(key: str, rs: list[dict]) -> str:
+        return f"{sum(x['grade'][key] for x in rs)}/{len(rs)}"
+
+    unans = [x for x in graded if not x["answerable"]]
+    summary = {
+        "declined": len(rows),
+        "still_declined": sum(x["still_declined"] for x in rows),
+        "graded_notes": len(graded),
+        "grounded": share("grounded", graded),
+        "no_answer": share("no_answer", graded),
+        "plain": share("plain", graded),
+        "unanswerable_grounded": share("grounded", unans),
+        "with_citation": sum(bool(x["citations"]) for x in rows),
+        "cost_usd": round(cost, 4),
+    }
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "notes.jsonl").write_text("".join(json.dumps(x) + "\n" for x in rows))
+    (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    typer.echo(json.dumps(summary))
+
+
 @app.command("abstain-sweep")
 def abstain_sweep(
     golden: list[Path] = typer.Option([Path("eval/golden.yaml")]),

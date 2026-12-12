@@ -1,0 +1,11 @@
+{
+  "declined": 47,
+  "still_declined": 47,
+  "graded_notes": 45,
+  "grounded": "45/45",
+  "no_answer": "43/45",
+  "plain": "37/45",
+  "unanswerable_grounded": "30/30",
+  "with_citation": 33,
+  "cost_usd": 0.0597
+}

@@ -144,11 +144,11 @@ function Demo({ config, embed }: { config: Config; embed: boolean }) {
           {query.compare ? (
             <div className="compare">
               {query.variants.map((v, i) => (
-                <RunView key={i} config={config} q={query.q} variant={v} nonce={query.nonce} compact />
+                <RunView key={i} config={config} q={query.q} variant={v} nonce={query.nonce} compact onAsk={submit} />
               ))}
             </div>
           ) : (
-            <RunView config={config} q={query.q} variant={query.variants[0]} nonce={query.nonce} />
+            <RunView config={config} q={query.q} variant={query.variants[0]} nonce={query.nonce} onAsk={submit} />
           )}
         </>
       )}
@@ -172,7 +172,16 @@ function VariantPicker(props: { config: Config; value: string; onChange: (v: str
   );
 }
 
-function RunView({ config, q, variant, nonce, compact }: { config: Config; q: string; variant: string; nonce: number; compact?: boolean }) {
+interface RunProps {
+  config: Config;
+  q: string;
+  variant: string;
+  nonce: number;
+  compact?: boolean;
+  onAsk: (q: string) => void;
+}
+
+function RunView({ config, q, variant, nonce, compact, onAsk }: RunProps) {
   const run = useAsk(q, variant, nonce);
   const [focus, setFocus] = useState<number | null>(null);
   const [open, setOpen] = useState<number | null>(null);
@@ -188,7 +197,14 @@ function RunView({ config, q, variant, nonce, compact }: { config: Config; q: st
           {compact && v && <span className="variant-badge">{v.label}</span>}
         </div>
         <h2 className="question">{q}</h2>
-        <Answer run={run} passages={config.passages} focus={focus} onFocus={setFocus} onOpen={setOpen} />
+        <Answer
+          run={run}
+          passages={config.passages}
+          focus={focus}
+          onFocus={setFocus}
+          onOpen={setOpen}
+          onAsk={onAsk}
+        />
       </div>
       <div className="run-trace">
         <div className="panel-label">

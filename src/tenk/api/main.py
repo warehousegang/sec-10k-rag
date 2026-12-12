@@ -17,6 +17,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import random
 import threading
 import time
 from collections import OrderedDict, deque
@@ -31,7 +32,7 @@ from fastapi.staticfiles import StaticFiles
 from pgvector.psycopg import register_vector
 from psycopg_pool import ConnectionPool
 
-from tenk.answer import DEFAULT_MIN_RERANK, Answer, Answerer
+from tenk.answer import DEFAULT_MIN_RERANK, Answer, Answerer, DeclineNote, coverage_note
 from tenk.config import get_settings
 from tenk.embed import embed_query, onnx_threads
 from tenk.guard import BudgetExceeded, Gate, Ledger, RateLimiter, today
@@ -46,6 +47,7 @@ from tenk.retrieval.pipeline import (
     Trace,
     _cross_encoder,
 )
+from tenk.retrieval.query import find_companies
 
 log = logging.getLogger("tenk.queries")  # one JSON line per answered question, on stderr
 if not log.handlers:
@@ -110,7 +112,15 @@ settings = get_settings()
 # More examples, grouped, all answered from the response cache (`tenk examples` picks them).
 EXAMPLE_GROUPS = json.loads(files("tenk.api").joinpath("examples.json").read_text())
 
+# Example questions by company, for "try instead" suggestions after a decline.
+ANSWERABLE_EXAMPLES = [q for g in EXAMPLE_GROUPS if g["id"] != "decline" for q in g["questions"]]
+EXAMPLES_BY_TICKER: dict[str, list[str]] = {}
+for _q in ANSWERABLE_EXAMPLES:
+    for _t in find_companies(_q):
+        EXAMPLES_BY_TICKER.setdefault(_t, []).append(_q)
+
 pool: ConnectionPool | None = None
+coverage = ""
 ledger: Ledger | None = None
 limiter = RateLimiter({60: settings.rate_limit_per_minute, 86400: settings.rate_limit_per_day})
 gate = Gate(settings.max_concurrent_questions, settings.queue_seconds)
@@ -119,9 +129,11 @@ recent: deque[dict] = deque(maxlen=2000)  # recent log records, for /api/stats
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global pool, ledger
+    global pool, ledger, coverage
     pool = ConnectionPool(settings.database_url, min_size=1, max_size=4,
                           configure=register_vector)  # fmt: skip
+    with pool.connection() as conn:
+        coverage = coverage_note(conn)
     ledger = Ledger(settings.data_dir / "spend.sqlite", settings.daily_budget_usd)
     get_llm().ledger = ledger
     # Load both ONNX models now rather than on the first visitor's question (~4 s).
@@ -176,6 +188,28 @@ def _retrieve(q: str, variant: str, k: int) -> tuple[list[Hit], Trace, bool]:
             hits = pipeline.search(q, max(k, TRACE_DEPTH))
     retrieval_cache.put(key, (hits, pipeline.last_trace))
     return hits[:k], pipeline.last_trace, False
+
+
+def suggestions(q: str, n: int = 3) -> list[str]:
+    """Answerable example questions about the companies a declined question names (all
+    cached, so instant and free), topped up with others."""
+    picks = [x for t in find_companies(q) for x in EXAMPLES_BY_TICKER.get(t, [])]
+    rest = [x for x in ANSWERABLE_EXAMPLES if x not in picks]
+    random.shuffle(picks)
+    random.shuffle(rest)
+    return list(dict.fromkeys(picks + rest))[:n]
+
+
+def _decline(q: str, answerer: Answerer, answer: Answer, hits: list[Hit]) -> dict:
+    """The note shown with a decline: why, the closest cited fact, and questions to try."""
+    try:
+        note = answerer.explain_decline(q, answer, hits, coverage)
+    except BudgetExceeded:
+        note = DeclineNote("")  # the decline itself is still shown
+    answer.llm.add(note.llm)
+    return {"text": note.text, "segments": note.segments,
+            "citations": [asdict(c) for c in note.citations],
+            "suggestions": suggestions(q)}  # fmt: skip
 
 
 def client_ip(request: Request) -> str:
@@ -289,7 +323,8 @@ def _log(q: str, variant: str, answer: Answer, trace: Trace, total_ms: float) ->
     cost = answer.llm.cost_usd + trace.llm.cost_usd
     record = {"q": q, "variant": variant, "abstained": answer.abstained,
               "abstain_reason": answer.abstain_reason, "cost_usd": round(cost, 6),
-              "llm_cached": answer.llm.cached > 0, "llm_calls": answer.llm.calls,
+              "llm_cached": 0 < answer.llm.calls == answer.llm.cached,
+              "llm_calls": answer.llm.calls,
               "timings_ms": {**trace.timings_ms, "generate": round(answer.latency_ms, 1)},
               "latency_ms": round(total_ms)}  # fmt: skip
     log.info(json.dumps(record))
@@ -309,7 +344,9 @@ def answer(
     start = time.perf_counter()
     try:
         hits, trace, _ = _retrieve(q, variant, PASSAGES)
-        result = Answerer().answer(q, hits)
+        answerer = Answerer()
+        result = answerer.answer(q, hits)
+        decline = _decline(q, answerer, result, hits) if result.abstained else None
     except Busy as e:
         raise HTTPException(503, BUSY) from e
     except BudgetExceeded as e:
@@ -317,6 +354,7 @@ def answer(
     record = _log(q, variant, result, trace, (time.perf_counter() - start) * 1000)
     return {
         **result.to_dict(),
+        "decline": decline,
         "retriever": VARIANTS[variant](CHUNKER).name,
         "scope": trace.scope,
         "hits": [h.__dict__ for h in hits],
@@ -351,11 +389,13 @@ def _ask_events(q: str, variant: str) -> Iterator[str]:
             elif kind == "segment":
                 yield _sse("segment", value)
             elif kind == "answer":
+                decline = _decline(q, answerer, value, hits) if value.abstained else None
                 record = _log(q, variant, value, trace, (time.perf_counter() - start) * 1000)
                 yield _sse("done", {
                     "text": value.text,
                     "abstained": value.abstained,
                     "abstain_reason": value.abstain_reason,
+                    "decline": decline,
                     "citations": [asdict(c) for c in value.citations],
                     "top_rerank": value.top_rerank,
                     "min_rerank": answerer.min_rerank,
