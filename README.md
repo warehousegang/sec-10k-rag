@@ -311,6 +311,9 @@ cold start that loads two ONNX models and a 20 MB BM25 index on the first visit.
 | Hosting cost | Roughly $15–20 a month at Railway's usage prices, capped by a $25 hard limit. |
 | API cost | ~$0.012 per new answer (Sonnet), $0 for cached ones. |
 
+To run your own copy, follow [docs/deploy.md](docs/deploy.md) (about 15 minutes in web
+dashboards).
+
 **Limits on the public demo** (all environment variables, see `.env.example`):
 
 | Guard | Default | Why |
