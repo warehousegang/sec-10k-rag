@@ -98,6 +98,37 @@ It separates the two things milestone 1's comparison mixed together:
   windows, CI spans zero). The careful splitting matters for citations and for showing
   readable passages, not for retrieval.
 
+### Held-out check
+
+After the pipeline was frozen, 30 more questions were written (`eval/heldout.yaml`) from
+filings and sections the golden set doesn't use, mostly 2023 and 2024 reports, and scored
+without changing anything:
+
+<!-- results:heldout -->
+| Retriever | recall@5 | recall@10 | recall@20 | mrr | ndcg@10 | hit@1 | right company in top 10 | right filing in top 10 | p50 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| dense [structured] | 0.667 | 0.717 | 0.783 | 0.413 | 0.465 | 0.267 | 1.000 | 0.537 | 10 |
+| dense + filters [structured] | 0.633 | 0.700 | 0.850 | 0.473 | 0.503 | 0.333 | 1.000 | 0.877 | 8 |
+| hybrid + filters [structured] | 0.600 | 0.700 | 0.800 | 0.466 | 0.510 | 0.300 | 1.000 | 0.873 | 10 |
+| hybrid + filters + rerank:minilm [structured] | 0.583 | 0.750 | 0.900 | 0.500 | 0.545 | 0.367 | 1.000 | 0.873 | 1529 |
+<!-- /results:heldout -->
+
+**The filter gain did not hold up.** On these questions recall@10 is flat with filters
+(−0.017, CI −0.13 to +0.10) and the full pipeline is +0.033 recall@10 and +0.087 MRR, both
+with intervals spanning zero. The rules caused two misses that the unfiltered baseline got:
+
+* "Starbucks ... in **FY25**": the year parser only reads four-digit years, so the question
+  fell back to the latest report (FY2026) and excluded the right one.
+* "What gas capacity is Chevron targeting with ... Tamar?": no year, so only the latest
+  report was searched, but the fact appears only in the 2024 report.
+
+Both are fixable (two-digit fiscal years; treat "latest" as a preference that boosts the
+newest filing instead of a hard filter). Making those fixes turns this set into a
+development set, so a fresh held-out set has to be written after them. Two lessons stand
+regardless: hard filters from rules are brittle in exactly the cases a dev set doesn't
+contain, and the 0.16 recall gain on the golden set was partly the golden set's own
+phrasing.
+
 ### What's left
 
 18 questions still miss some evidence in the top 10 (10 miss all of it), and every one of
@@ -110,7 +141,7 @@ an LLM call, which arrives with milestone 3.
 The filters are rules: an alias table for the 50 companies and a year parser. They were
 checked against this golden set, and one rule was added after a miss (a bare "2025" for a
 January year-end company reaches both annual reports that overlap 2025), so their score
-here is optimistic. A held-out question set is on the list.
+here is optimistic, which the held-out check above confirms.
 
 ## How it works
 

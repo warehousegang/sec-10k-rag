@@ -1,0 +1,64 @@
+# Held-out question set, written after the milestone 2 pipeline was frozen.
+#
+# Purpose: the ticker/year filters were checked (and one rule added) against golden.yaml, so
+# their score there is optimistic. These questions were written from filings and sections
+# not used in golden.yaml (mostly 2023-2024 reports and MD&A sentences), worded naturally,
+# and NOT checked against the query parser before scoring. Nothing in the pipeline may be
+# changed in response to them; once a change is made, this set stops being held out.
+version: 1
+questions:
+
+- {id: h-gs-headcount-2024, type: factual, question: "Did Goldman Sachs grow its headcount during 2024, and which areas drove it?", answer: "Yes, up 3%, mainly in Asset & Wealth Management, Risk and Compliance.", evidence: [{ticker: GS, fiscal_year: 2024, item: "7", quote: "As of December 2024, headcount increased 3% compared with December 2023, primarily due to increases in Asset & Wealth Management, Risk and Compliance"}]}
+- {id: h-gs-provision-2024, type: numeric, question: "What was Goldman's provision for credit losses in 2024 versus 2023?", answer: "$40 million in 2024 vs. $401 million in 2023.", evidence: [{ticker: GS, fiscal_year: 2024, item: "7", quote: "Provision for credit losses was $40 million for 2024, compared with $401 million for 2023."}]}
+- {id: h-brk-claims-2024, type: numeric, question: "How large were Berkshire Hathaway's insurance claim liabilities at the end of 2024, and which businesses account for most of them?", answer: "About $147.6 billion, 74% from GEICO and Berkshire Hathaway Reinsurance Group.", evidence: [{ticker: BRK-B, fiscal_year: 2024, item: "7", quote: "as of December 31, 2024 were approximately $147.6 billion, of which 74% related to GEICO and the Berkshire Hathaway Reinsurance Group"}]}
+- {id: h-cvx-refinery-2024, type: numeric, question: "How hard were Chevron's US refineries running in 2024 compared with the year before?", answer: "86.6% crude unit utilization in 2024 vs. 90.8% in 2023.", evidence: [{ticker: CVX, fiscal_year: 2024, item: "1", quote: "crude unit distillation capacity utilization, which includes all crude oil and other inputs, averaged 86.6 percent in 2024, compared with 90.8 percent in 2023"}]}
+- {id: h-cvx-tamar, type: numeric, question: "What gas capacity is Chevron targeting with the second phase of the Tamar project?", answer: "Up to about 1.6 billion cubic feet per day; FID February 2024, completion scheduled 2026.", evidence: [{ticker: CVX, fiscal_year: 2024, item: "1", quote: "Chevron reached FID on Phase 2 of the Tamar Optimization Project in February 2024, which is expected to further increase capacity up to approximately 1.6 billion cubic feet of gas per day"}]}
+- {id: h-sbux-channel-dev-fy25, type: numeric, question: "How did operating income for Starbucks' Channel Development segment change in FY25?", answer: "Down 4% to $885 million from $926 million.", evidence: [{ticker: SBUX, fiscal_year: 2025, item: "7", quote: "Channel Development operating income for fiscal 2025 decreased 4% to $885 million, compared to $926 million in fiscal 2024."}]}
+- {id: h-t-mobility-margin-2024, type: numeric, question: "What was AT&T's Mobility operating margin in 2024?", answer: "30.9% (30.8% in 2023).", evidence: [{ticker: T, fiscal_year: 2024, item: "7", quote: "Our Mobility operating income margin was 30.9% in 2024, 30.8% in 2023 and 29.1% in 2022."}]}
+- {id: h-t-mobility-ebitda-trend, type: numeric, question: "How has AT&T's wireless EBITDA margin trended from 2022 through 2024?", answer: "Rising: 39.1% (2022), 40.9% (2023), 42.8% (2024).", evidence: [{ticker: T, fiscal_year: 2024, item: "7", quote: "Our Mobility EBITDA margin was 42.8% in 2024, 40.9% in 2023 and 39.1% in 2022."}]}
+- {id: h-adbe-dx-fy2024, type: numeric, question: "How much revenue did Adobe's Digital Experience business bring in for fiscal 2024?", answer: "$5.37 billion, up 10% from $4.89 billion.", evidence: [{ticker: ADBE, fiscal_year: 2024, item: "7", quote: "Digital Experience revenue was $5.37 billion in fiscal 2024, up from $4.89 billion in fiscal 2023"}]}
+- {id: h-orcl-ampere-2025, type: numeric, question: "What was the carrying value of Oracle's investment in Ampere as of May 2025?", answer: "$1.6 billion (vs. $1.5 billion a year earlier).", evidence: [{ticker: ORCL, fiscal_year: 2025, item: "7", quote: "The total carrying value of our investments in Ampere, after accounting for losses under the equity method of accounting, was $1.6 billion and $1.5 billion"}]}
+- {id: h-v-opex-fy2025, type: factual, question: "Why did Visa's GAAP operating expenses jump in fiscal 2025?", answer: "Up 30%, mainly from a higher litigation provision and personnel expenses.", evidence: [{ticker: V, fiscal_year: 2025, item: "7", quote: "GAAP operating expenses increased 30% over the prior year, primarily driven by higher litigation provision and personnel expenses."}]}
+- {id: h-ma-vas-2024, type: numeric, question: "How fast did Mastercard's value-added services revenue grow in 2024?", answer: "17%, as reported and currency-neutral.", evidence: [{ticker: MA, fiscal_year: 2024, item: "7", quote: "Net revenue from our value-added services and solutions increased 17%, on both an as-reported and currency-neutral basis, in 2024"}]}
+- {id: h-nflx-members-2024, type: numeric, question: "How many paid memberships did Netflix report in its 2024 annual report?", answer: "About 302 million in over 190 countries.", evidence: [{ticker: NFLX, fiscal_year: 2024, item: "1", quote: "approximately 302 million paid memberships in over 190 countries"}]}
+- {id: h-lly-jardiance-2023, type: numeric, question: "How did Jardiance sales grow for Eli Lilly in 2023, in the US and internationally?", answer: "Up 34% in the U.S. and 31% outside the U.S.", evidence: [{ticker: LLY, fiscal_year: 2023, item: "7", quote: "Revenue of Jardiance increased 34 percent in the U.S., primarily driven by increased demand. Revenue outside the U.S. increased 31 percent"}]}
+- {id: h-dis-hulu-subs-fy2025, type: numeric, question: "How many paying Hulu subscribers did Disney have at the end of fiscal 2025?", answer: "About 64 million.", evidence: [{ticker: DIS, fiscal_year: 2025, item: "1", quote: "the estimated number of paid Hulu subscribers, based on internal management reports, was approximately 64 million"}]}
+- {id: h-dis-dtc-income-fy2025, type: numeric, question: "How profitable was Disney's streaming business in fiscal 2025?", answer: "Direct-to-Consumer operating income of $1,327 million, up $1,184 million from $143 million.", evidence: [{ticker: DIS, fiscal_year: 2025, item: "7", quote: "Operating income from Direct-to-Consumer increased $1,184 million, to $1,327 million from $143 million due to increases at Disney+ and Hulu."}]}
+- {id: h-hd-roic-fy2024, type: numeric, question: "What was Home Depot's return on invested capital in fiscal 2024?", answer: "31.3%, down from 36.7%, mainly due to debt and equity from financing the SRS acquisition.", evidence: [{ticker: HD, fiscal_year: 2024, item: "7", quote: "Our ROIC was 31.3% for fiscal 2024 and 36.7% for fiscal 2023."}]}
+- {id: h-crm-restructuring-fy2025, type: numeric, question: "How much did Salesforce spend on restructuring in fiscal 2025?", answer: "About $461 million, mainly employee transitions and severance.", evidence: [{ticker: CRM, fiscal_year: 2025, item: "7", quote: "In fiscal 2025, approximately $461 million of costs were incurred related to our restructuring initiatives"}]}
+- {id: h-ibm-pension-2024, type: numeric, question: "What pension settlement charge did IBM record in 2024, and what caused it?", answer: "$2.7 billion ($2.0 billion after tax), from transferring about $6 billion of pension obligations to an insurer.", evidence: [{ticker: IBM, fiscal_year: 2024, item: "EX-13", quote: "the company recognized a pension settlement charge of $2.7 billion ($2.0 billion net of tax)"}]}
+- {id: h-ibm-germany-2024, type: numeric, question: "How much did IBM's revenue in Germany grow in 2024?", answer: "14.5% as reported, 15.1% adjusted for currency.", evidence: [{ticker: IBM, fiscal_year: 2024, item: "EX-13", quote: "Germany increased 14.5 percent as reported and 15.1 percent adjusted for currency"}]}
+- {id: h-tsla-leasing-2023, type: numeric, question: "Why did Tesla's car leasing revenue fall in 2023?", answer: "Down $356 million (14%), mainly lower direct sales-type leasing on lower deliveries.", evidence: [{ticker: TSLA, fiscal_year: 2023, item: "7", quote: "Automotive leasing revenue decreased $356 million, or 14%, in the year ended December 31, 2023"}]}
+- {id: h-ko-global-ventures-2023, type: factual, question: "What drove volume growth in Coca-Cola's Global Ventures segment in 2023?", answer: "Energy drinks; unit case volume up 4%.", evidence: [{ticker: KO, fiscal_year: 2023, item: "7", quote: "Unit case volume for Global Ventures increased 4%, driven by growth in energy drinks"}]}
+- {id: h-mrk-animal-health-2024, type: numeric, question: "How did Merck's animal health sales do in 2024?", answer: "Up 4%, or 8% excluding foreign exchange.", evidence: [{ticker: MRK, fiscal_year: 2024, item: "7", quote: "Animal Health sales grew 4% in 2024, or 8% excluding the unfavorable effect of foreign exchange."}]}
+- {id: h-cat-north-america-2023, type: numeric, question: "By how much did Caterpillar's North American sales rise in 2023?", answer: "25%, from higher end-user equipment sales, price realization and dealer inventory changes.", evidence: [{ticker: CAT, fiscal_year: 2023, item: "7", quote: "North America sales increased 25 percent driven by higher sales of equipment to end users"}]}
+- {id: h-wmt-membership-fy2025, type: factual, question: "What drove the increase in Walmart's membership and other income in fiscal 2025?", answer: "Up $0.6 billion, mainly Walmart+ membership fee income and recycling income.", evidence: [{ticker: WMT, fiscal_year: 2025, item: "7", quote: "Membership and other income increased $0.6 billion and $0.1 billion for fiscal 2025 and fiscal 2024, primarily driven by growth in membership fee income from Walmart+"}]}
+- {id: h-nke-overhead-fy2025, type: factual, question: "Why did Nike's operating overhead expense fall in fiscal 2025?", answer: "Down 7% on prior-year restructuring charges, lower wage-related and other administrative costs.", evidence: [{ticker: NKE, fiscal_year: 2025, item: "7", quote: "Operating overhead expense decreased 7%, due to restructuring charges in the prior year, lower wage-related expenses and lower other administrative costs."}]}
+- id: h-hd-roic-and-interest
+  type: multi_hop
+  question: "In fiscal 2024, how did Home Depot's return on invested capital and its interest costs move?"
+  answer: "ROIC fell to 31.3% from 36.7%; interest and other, net rose $355 million (20.1%) to $2.1 billion."
+  evidence:
+    - {ticker: HD, fiscal_year: 2024, item: "7", quote: "Our ROIC was 31.3% for fiscal 2024 and 36.7% for fiscal 2023."}
+    - {ticker: HD, fiscal_year: 2024, item: "7", quote: "Interest and other, net increased $355 million, or 20.1%, to $2.1 billion in fiscal 2024"}
+- id: h-cmp-hulu-netflix
+  type: comparison
+  question: "How does Disney's paid Hulu subscriber count at fiscal 2025 year-end compare with the paid memberships Netflix reported for 2024?"
+  answer: "Hulu about 64 million vs. Netflix about 302 million."
+  evidence:
+    - {ticker: DIS, fiscal_year: 2025, item: "1", quote: "the estimated number of paid Hulu subscribers, based on internal management reports, was approximately 64 million"}
+    - {ticker: NFLX, fiscal_year: 2024, item: "1", quote: "approximately 302 million paid memberships in over 190 countries"}
+- id: h-cmp-ma-adbe-growth
+  type: comparison
+  question: "Which grew faster: Mastercard's value-added services revenue in 2024 or Adobe's Digital Experience revenue in fiscal 2024?"
+  answer: "Mastercard's value-added services (17%) vs. Adobe Digital Experience (10%)."
+  evidence:
+    - {ticker: MA, fiscal_year: 2024, item: "7", quote: "Net revenue from our value-added services and solutions increased 17%"}
+    - {ticker: ADBE, fiscal_year: 2024, item: "7", quote: "Digital Experience revenue was $5.37 billion in fiscal 2024, up from $4.89 billion in fiscal 2023"}
+- id: h-cmp-visa-ma-opex
+  type: comparison
+  question: "Did Visa's operating expenses (fiscal 2025) or Mastercard's (2024) grow faster?"
+  answer: "Visa: GAAP opex up 30%; Mastercard: up 13%."
+  evidence:
+    - {ticker: V, fiscal_year: 2025, item: "7", quote: "GAAP operating expenses increased 30% over the prior year, primarily driven by higher litigation provision and personnel expenses."}
+    - {ticker: MA, fiscal_year: 2024, item: "7", quote: "Operating expenses increased 13% in 2024 versus the prior year."}
