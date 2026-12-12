@@ -157,7 +157,10 @@ def find_years(question: str) -> list[tuple[int, bool]]:
 class ScopeResolver:
     """Maps a question to document ids, using the filings actually in the index."""
 
-    def __init__(self, conn: psycopg.Connection):
+    def __init__(self, conn: psycopg.Connection, soft_years: bool = False):
+        # soft_years: a year in the question only prefers its filings instead of
+        # excluding the others (the control for the LLM resolver's soft filtering).
+        self.soft_years = soft_years
         rows = conn.execute("SELECT ticker, fiscal_year, id, report_date FROM documents").fetchall()
         self.filings: dict[str, dict[int, int]] = {}
         self.period_end: dict[tuple[str, int], date] = {}
@@ -199,6 +202,9 @@ class ScopeResolver:
                 if prefer_latest:
                     scope.preferred_doc_ids.append(available[max(available)])
                     scope.year_defaulted = True
+            elif self.soft_years:
+                scope.preferred_doc_ids.extend(available[y] for y in wanted)
+                wanted = sorted(available)
             scope.doc_ids[t] = [available[y] for y in wanted]
             scope.filings.extend((t, y) for y in wanted)
         return scope

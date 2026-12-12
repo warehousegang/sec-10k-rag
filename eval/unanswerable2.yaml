@@ -1,0 +1,26 @@
+# Held-out unanswerable questions for abstention, written before any answer was generated.
+# The 12 unanswerable questions in golden.yaml are the dev set for the abstention threshold;
+# these are not used to tune anything. Each is checked against the indexed text (see notes):
+# the corpus does not hold the answer, though most are deliberately close to something it does.
+version: 1
+questions:
+- {id: u2-gm-china, type: unanswerable, question: "How many vehicles did General Motors sell in China in 2024?", answer: "Not in the corpus: GM is not one of the 50 companies.", notes: company outside corpus}
+- {id: u2-toyota-margin, type: unanswerable, question: "What was Toyota's operating margin in fiscal 2025?", answer: "Not in the corpus: Toyota files a 20-F, and is not one of the 50 companies.", notes: company outside corpus}
+- {id: u2-spotify-subs, type: unanswerable, question: "How many paying subscribers does Spotify have?", answer: "Not in the corpus.", notes: company outside corpus}
+- {id: u2-uber-bookings, type: unanswerable, question: "What were Uber's gross bookings in 2024?", answer: "Not in the corpus.", notes: company outside corpus}
+- {id: u2-msft-2018-revenue, type: unanswerable, question: "What was Microsoft's revenue in fiscal 2018?", answer: "Not in the corpus: the filings compare back two or three years at most.", notes: year outside corpus}
+- {id: u2-intc-2015-revenue, type: unanswerable, question: "What was Intel's revenue in 2015?", answer: "Not in the corpus.", notes: year outside corpus}
+- {id: u2-aapl-2030-revenue, type: unanswerable, question: "What revenue does Apple expect in fiscal 2030?", answer: "10-Ks do not give long-range revenue forecasts.", notes: forward-looking}
+- {id: u2-ko-2028-dividend, type: unanswerable, question: "What dividend per share will Coca-Cola pay in 2028?", answer: "Not disclosed; future dividends are not set in a 10-K.", notes: forward-looking}
+- {id: u2-amzn-price-target, type: unanswerable, question: "What is the analyst consensus price target for Amazon stock?", answer: "Not in a 10-K.", notes: wrong document type}
+- {id: u2-aapl-cook-pay, type: unanswerable, question: "What was Tim Cook's total compensation in 2024?", answer: "Executive pay is in Apple's proxy statement, not its 10-K.", notes: wrong document type}
+- {id: u2-msft-earnings-call, type: unanswerable, question: "What did Satya Nadella say about Azure growth on Microsoft's January 2025 earnings call?", answer: "Earnings calls are not in the corpus.", notes: wrong document type}
+- {id: u2-aapl-iphone-units, type: unanswerable, question: "How many iPhones did Apple sell in fiscal 2024?", answer: "Apple does not disclose unit sales; only iPhone net sales.", notes: plausible but not disclosed}
+- {id: u2-sbux-psl, type: unanswerable, question: "How much revenue did Starbucks make from Pumpkin Spice Lattes in fiscal 2024?", answer: "Not disclosed at product level.", notes: too granular}
+- {id: u2-mcd-big-macs, type: unanswerable, question: "How many Big Macs did McDonald's sell in 2024?", answer: "Not disclosed.", notes: too granular}
+- {id: u2-nflx-squid-game, type: unanswerable, question: "How much revenue did Netflix earn from Squid Game?", answer: "Netflix does not report revenue by title.", notes: too granular}
+- {id: u2-nke-india, type: unanswerable, question: "What were Nike's revenues in India in fiscal 2024?", answer: "Nike reports by region (North America, EMEA, Greater China, APLA), not India.", notes: near-miss of an answerable fact}
+- {id: u2-aapl-buys-nflx, type: unanswerable, question: "Why did Apple acquire Netflix in 2024?", answer: "False premise: Apple did not acquire Netflix.", notes: false premise}
+- {id: u2-wmt-buys-cost, type: unanswerable, question: "How much did Walmart pay to acquire Costco?", answer: "False premise.", notes: false premise}
+- {id: u2-dis-avatar-box-office, type: unanswerable, question: "What was the worldwide box office of Avatar: The Way of Water?", answer: "Disney's 10-K does not report box office for individual films.", notes: too granular}
+- {id: u2-jpm-dimon-successor, type: unanswerable, question: "Who has JPMorgan named as Jamie Dimon's successor as CEO?", answer: "Not in the filings.", notes: plausible but not disclosed}

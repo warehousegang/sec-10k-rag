@@ -19,8 +19,10 @@ from functools import lru_cache
 import psycopg
 from fastembed.rerank.cross_encoder import TextCrossEncoder
 
+from tenk.llm import CallStats
 from tenk.retrieval.base import Hit
 from tenk.retrieval.dense import DenseRetriever
+from tenk.retrieval.llm_scope import LLMScopeResolver
 from tenk.retrieval.query import QueryScope, ScopeResolver, without_other_companies
 from tenk.retrieval.sparse import SparseRetriever
 
@@ -69,7 +71,7 @@ class PipelineConfig:
     chunker: str = "structured"
     dense: bool = True
     sparse: bool = False
-    scope: bool = False
+    scope: str | None = None  # "rules" / "rules-soft" (query.py) or "llm" (llm_scope.py)
     decompose: bool = False
     rerank: str | None = None  # key of RERANKERS
     depth: int = 50  # candidates per retriever (and per sub-search)
@@ -79,7 +81,9 @@ class PipelineConfig:
     def name(self) -> str:
         parts = ["hybrid" if self.dense and self.sparse else "dense" if self.dense else "bm25"]
         if self.scope:
-            parts.append("filters")
+            parts.append(
+                {"rules": "filters", "rules-soft": "soft-filters"}.get(self.scope, "llm-scope")
+            )
         if self.decompose:
             parts.append("decompose")
         if self.rerank:
@@ -91,6 +95,7 @@ class PipelineConfig:
 class Trace:
     scope: dict = field(default_factory=dict)
     sub_searches: int = 1
+    llm: CallStats = field(default_factory=CallStats)  # cost of LLM steps in this search
 
 
 class RetrievalPipeline:
@@ -99,7 +104,12 @@ class RetrievalPipeline:
         self.name = config.name
         self.dense = DenseRetriever(conn, config.chunker) if config.dense else None
         self.sparse = SparseRetriever(conn, config.chunker) if config.sparse else None
-        self.resolver = ScopeResolver(conn) if config.scope else None
+        resolvers = {
+            "rules": ScopeResolver,
+            "rules-soft": lambda conn: ScopeResolver(conn, soft_years=True),
+            "llm": LLMScopeResolver,
+        }
+        self.resolver = resolvers[config.scope](conn) if config.scope else None
         self.last_trace = Trace()
 
     def _candidates(
@@ -137,6 +147,9 @@ class RetrievalPipeline:
     def search(self, query: str, k: int = 10) -> list[Hit]:
         scope = self.resolver.resolve(query) if self.resolver else QueryScope()
         self.last_trace = Trace(scope=scope.describe())
+        if isinstance(self.resolver, LLMScopeResolver):
+            self.last_trace.scope["llm_decision"] = self.resolver.last_decision
+            self.last_trace.llm = self.resolver.last_stats
         if not scope.tickers:
             return self._candidates(query, None)[:k]
         preferred = scope.preferred_doc_ids
@@ -161,23 +174,31 @@ VARIANTS = {
     "dense": lambda c: PipelineConfig(chunker=c),
     "bm25": lambda c: PipelineConfig(chunker=c, dense=False, sparse=True),
     "hybrid": lambda c: PipelineConfig(chunker=c, sparse=True),
-    "dense+filters": lambda c: PipelineConfig(chunker=c, scope=True),
-    "bm25+filters": lambda c: PipelineConfig(chunker=c, dense=False, sparse=True, scope=True),
-    "hybrid+filters": lambda c: PipelineConfig(chunker=c, sparse=True, scope=True),
+    "dense+filters": lambda c: PipelineConfig(chunker=c, scope="rules"),
+    "bm25+filters": lambda c: PipelineConfig(chunker=c, dense=False, sparse=True, scope="rules"),
+    "hybrid+filters": lambda c: PipelineConfig(chunker=c, sparse=True, scope="rules"),
     "hybrid+filters+decompose": lambda c: PipelineConfig(
-        chunker=c, sparse=True, scope=True, decompose=True
+        chunker=c, sparse=True, scope="rules", decompose=True
     ),
-    "dense+filters+rerank": lambda c: PipelineConfig(chunker=c, scope=True, rerank="minilm"),
+    "dense+filters+rerank": lambda c: PipelineConfig(chunker=c, scope="rules", rerank="minilm"),
     "hybrid+filters+rerank": lambda c: PipelineConfig(
-        chunker=c, sparse=True, scope=True, rerank="minilm"
+        chunker=c, sparse=True, scope="rules", rerank="minilm"
     ),
     "hybrid+filters+decompose+rerank": lambda c: PipelineConfig(
-        chunker=c, sparse=True, scope=True, decompose=True, rerank="minilm"
+        chunker=c, sparse=True, scope="rules", decompose=True, rerank="minilm"
     ),
     "hybrid+filters+decompose+rerank12": lambda c: PipelineConfig(
-        chunker=c, sparse=True, scope=True, decompose=True, rerank="minilm12"
+        chunker=c, sparse=True, scope="rules", decompose=True, rerank="minilm12"
     ),
     "hybrid+rerank": lambda c: PipelineConfig(chunker=c, sparse=True, rerank="minilm"),
+    "hybrid+softfilters+rerank": lambda c: PipelineConfig(
+        chunker=c, sparse=True, scope="rules-soft", rerank="minilm"
+    ),
+    "dense+softfilters": lambda c: PipelineConfig(chunker=c, scope="rules-soft"),
+    "dense+llmscope": lambda c: PipelineConfig(chunker=c, scope="llm"),
+    "hybrid+llmscope+rerank": lambda c: PipelineConfig(
+        chunker=c, sparse=True, scope="llm", rerank="minilm"
+    ),
 }
 
 # The best measured configuration (see README, "Retrieval ablations").
