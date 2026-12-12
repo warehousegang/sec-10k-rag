@@ -7,12 +7,62 @@ tech, finance, healthcare, energy, industrials and consumer), about 18,000 pages
 HTML with roughly 16,800 tables. Every retrieval change is scored against a fixed golden
 question set before it is called an improvement.
 
-> **Status: milestone 4 of 5** (ingestion and evaluation harness; hybrid retrieval, filters
-> and reranking, each measured; cited answers from Claude with abstention, graded; a demo UI
-> that shows the retrieval trace beside each streamed answer). Deployment comes next; see
-> [Roadmap](#roadmap).
+**Live demo: <!-- demo-url -->_coming soon_<!-- /demo-url -->** · [How it was built](docs/blog-post.md)
 
 ![The demo: a cited answer beside its retrieval trace](docs/demo-trace.png)
+
+### In one minute
+
+* **Retrieval**: scope filters from the question, BM25 + dense fused with RRF, and a
+  cross-encoder rerank lift recall@10 from **0.549 to 0.746** on the 61-question golden set
+  (+0.197, 95% CI [+0.09, +0.31]).
+* **Honest generalisation check**: on a held-out set written after the pipeline was frozen,
+  the gain is **+0.034** (CI spans zero). Most of the golden-set gain came from rule-based
+  scope filters that were tuned on it. The reranker is the one stage that helped everywhere.
+* **Things that didn't work, measured and left out**: BM25 hybrid (−0.008), per-filing query
+  decomposition (−0.016), and letting Claude Haiku decide the query's scope (worse MRR on
+  every set, under a decision rule written down before the first call).
+* **Answers**: Claude Sonnet answers from the top 8 passages with citations to exact quotes.
+  It **declined all 32 unanswerable questions**, and **99–100% of claims** are supported by
+  the retrieved passages. It also declines 15% of answerable dev questions, almost always
+  because retrieval missed the evidence.
+* **Production**: one Docker image on Railway, prebuilt index restored on first boot,
+  per-visitor rate limits, a $2/day API budget enforced in the app, a hard host spend limit,
+  and a JSON log line per question with latency per stage and cost. About $0.012 per new
+  answer; cached answers cost nothing.
+
+![Recall@10 by pipeline stage, and baseline vs full pipeline on each question set](docs/recall.png)
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph offline["Offline: tenk download / tenk index"]
+    E[SEC EDGAR] --> P["parse<br/>items, pages, tables"] --> C["chunk<br/>structure-aware + context header"]
+    C --> EMB["embed<br/>arctic-embed-xs, ONNX on CPU"]
+  end
+  EMB --> PG[("Postgres + pgvector<br/>HNSW per chunker")]
+  C --> BM[("BM25 index<br/>bm25s")]
+
+  subgraph query["Per question: /api/ask"]
+    Q[question] --> S["scope<br/>companies + fiscal years"]
+    S --> D[dense] & B[BM25]
+    D & B --> F[RRF fusion] --> R["cross-encoder rerank<br/>MiniLM, top 30"]
+    R --> G{"score gate"}
+    G -->|top 8 passages| LLM["Claude Sonnet<br/>cited answer, may decline"]
+  end
+  PG --> D
+  BM --> B
+  LLM --> UI["React UI<br/>answer + retrieval trace"]
+
+  subgraph guard["Guards"]
+    RL[rate limit per visitor] --- BUD["daily $ budget"] --- CACHE["response cache<br/>(SQLite)"]
+  end
+  guard -.-> LLM
+```
+
+The evaluation harness (`tenk eval`, `tenk answer-eval`) runs the same pipeline objects as
+the server, so every number in this README is the code path the demo uses.
 
 ## Results
 
@@ -189,11 +239,11 @@ passage). Full results and caveats: [RESULTS.md](eval/results/answers/RESULTS.md
 ### What's left
 
 On the golden set, the questions that still miss evidence in the top 10 almost all have the
-right filing at rank 1 but the wrong passage. Most are paraphrase gaps: "workforce" or "headcount" in the question
-against "employed approximately 223,000 people" in the filing, or a comparison question
-whose wording fits neither company's passage. A real query rewriter (one sub-question per
-company or year, phrased the way a filing would say it) is the next thing to try. That needs
-an LLM call, which arrives with milestone 3.
+right filing at rank 1 but the wrong passage. Most are paraphrase gaps: "workforce" or
+"headcount" in the question against "employed approximately 223,000 people" in the filing,
+or a comparison question whose wording fits neither company's passage. A query rewriter
+(one sub-question per company or year, phrased the way a filing would say it) is the next
+thing to try; see [What I'd do next](#what-id-do-next).
 
 The filters are rules: an alias table for the 50 companies and a year parser. They were
 checked against this golden set, and one rule was added after a miss (a bare "2025" for a
@@ -202,7 +252,7 @@ here is optimistic; the held-out check above measures by how much.
 
 ## Demo UI
 
-`make up` (or `make web` then `uv run uvicorn tenk.api.main:app`) serves the demo at
+`make up` (or `make web` then `uv run tenk bootstrap && uv run uvicorn tenk.api.main:app`) serves the demo at
 <http://localhost:8000>. A question gets a streamed answer on the left and, on the right, the
 trace that produced it:
 
@@ -231,6 +281,7 @@ page header for embedding in an iframe.
 | `GET /api/answer?q=&variant=` | The same answer as one JSON object. |
 | `GET /api/search?q=&variant=&k=` | Retrieval only, with the trace. |
 | `GET /api/config` | Variants offered in the UI, example questions, the companies and years indexed. |
+| `GET /api/stats` | Today's API spend against the budget, questions served, share from cache, p50/p95 latency of uncached answers. |
 
 Streaming uses the same request body as the evaluation, so the response cache serves both:
 an evaluated question replays from `data/llm_cache.sqlite` at reading pace and costs
@@ -242,6 +293,45 @@ whether it was cached.
 The frontend is React + TypeScript built with Vite (`web/`), about 75 kB gzipped plus fonts,
 and FastAPI serves the built files, so the demo is one container with one origin. Next.js
 would add a Node server to deploy for a single page with no server rendering needs.
+
+## Deployment and running costs
+
+The demo is one container (FastAPI serving the API and the built UI) plus Postgres with
+pgvector, on [Railway](https://railway.com). Railway was chosen because it builds from this
+repo's Dockerfile on every push to `main`, offers a pgvector Postgres, and has a **hard
+usage limit** that takes the services offline rather than billing past it. A fixed-price
+VPS would be cheaper but means running a server; serverless (scale to zero) would mean a
+cold start that loads two ONNX models and a 20 MB BM25 index on the first visit.
+
+| | |
+|---|---|
+| Image | ~430 MB compressed; the embedding and reranker models are baked in, so a container starts without downloads. |
+| Memory | ~1.1 GB for the API with both models loaded, ~170 MB for Postgres. |
+| First boot | `tenk bootstrap` sees an empty database and restores the [prebuilt index](https://github.com/warehousegang/sec-10k-rag/releases) (150 filings, 66,654 chunks): binary `COPY` files checked against SHA-256 sums, then HNSW and GIN indexes built. Under a minute, then a no-op on later boots. |
+| Hosting cost | Roughly $15–20 a month at Railway's usage prices, capped by a $25 hard limit. |
+| API cost | ~$0.012 per new answer (Sonnet), $0 for cached ones. |
+
+**Limits on the public demo** (all environment variables, see `.env.example`):
+
+| Guard | Default | Why |
+|---|---|---|
+| Daily API budget | $2.00 (`DAILY_BUDGET_USD`) | Spend per UTC day is kept in SQLite on a volume and checked before every paid call. Once it's spent, new questions are declined politely and cached ones (including every example) still work. A separate Anthropic workspace with its own monthly limit is the backstop behind it. |
+| Per-visitor rate limit | 5/minute, 40/day | Sliding windows keyed on the client address from Railway's `X-Real-IP`. These are for fairness: the budget is the hard cap even if an address is spoofed. |
+| Questions in flight | 2 | Reranking is CPU-bound, so a third concurrent question gets "busy, try again" instead of making everyone wait. |
+| Response cache | all Claude calls | Keyed by a hash of the full request body, so a repeated question (or an evaluated one) replays at reading pace for free. Retrieval results are cached in memory. |
+
+Every answered question logs one JSON line, for example:
+
+```json
+{"q": "Which had the larger order backlog at the end of 2025, Boeing or Caterpillar?",
+ "variant": "hybrid+filters+rerank", "abstained": false, "abstain_reason": null,
+ "cost_usd": 0.0, "llm_cached": true, "llm_calls": 1,
+ "timings_ms": {"scope": 0.3, "retrieve": 236.4, "rerank": 1628.7, "generate": 1247.8},
+ "latency_ms": 3315}
+```
+
+(`generate` is the cached answer replayed at reading pace; a fresh Sonnet answer takes a few
+seconds and costs about a cent.)
 
 ## How it works
 
@@ -321,8 +411,8 @@ Metrics, all at the evidence level:
   copies of one fact don't look like a perfect ranking.
 * **hit@1**: the top chunk supports some evidence item.
 
-Unanswerable questions are not scored for retrieval; they exist to test abstention in
-milestone 3.
+Unanswerable questions are not scored for retrieval; they test abstention (see
+[Cited answers and abstention](#cited-answers-and-abstention)).
 
 ## Design decisions
 
@@ -346,15 +436,36 @@ milestone 3.
 * **Evidence quotes instead of chunk labels**, for the reason above.
 * **Incremental indexing.** `index_state.config_hash` covers the filing bytes, parser version,
   chunker and embedding model, so re-running `tenk index` only touches what changed.
+* **Snapshot as binary `COPY` files, not `pg_dump`.** The deploy target runs Postgres 18 and
+  development runs 16; `pg_restore` ties the client to the server version and needs extra
+  binaries in the image. Binary `COPY` through psycopg is version-independent, needs nothing
+  in the image, and lets the restore load rows first and build HNSW afterwards, which is far
+  faster than inserting into an indexed table.
+* **Spend control in three layers.** Railway's hard usage limit caps hosting, a dedicated
+  Anthropic workspace with a monthly limit caps the API key, and the app's daily budget keeps
+  one bad day from using the month. Only the last can degrade gracefully (cached answers keep
+  working), so it is the one visitors should ever hit.
+* **One container, one origin.** FastAPI serves the built React app, so there is no CORS, no
+  second service, and the UI can be embedded on another site with an iframe (`?embed=1`).
 
 ## Running it
 
-Requirements: Docker, or Python 3.12+ with [uv](https://docs.astral.sh/uv/) and Postgres 16
+Requirements: Docker, or Python 3.12+ with [uv](https://docs.astral.sh/uv/) and Postgres 16+
 with pgvector.
 
+**One command**, using the prebuilt index (no 70-minute ingest):
+
 ```bash
-cp .env.example .env          # set SEC_USER_AGENT to "app-name your@email"
-make up                       # Postgres + API in Docker
+cp .env.example .env          # add TENK_ANTHROPIC_API_KEY (examples work without it)
+make up                       # Postgres + API; first start restores the index (~1 min)
+open http://localhost:8000
+```
+
+**From scratch**, re-downloading and indexing the filings:
+
+```bash
+cp .env.example .env          # also set SEC_USER_AGENT to "app-name your@email"
+make up
 make corpus                   # download 150 10-Ks (~500 MB) and index both chunkers
 make eval                     # score retrievers; writes eval/results/
 ```
@@ -403,17 +514,43 @@ Indexing all 112,801 chunks (both strategies) took about 70 minutes on 4 CPU cor
   they have; 15% of answerable dev questions are declined.
 * The golden set was written by one person against filings they had read, so it can lean
   toward facts stated in a single sentence. Multi-hop and comparison questions are the
-  counterweight, and it will grow.
+  counterweight. At 61 + 30 + 29 answerable questions, differences under ~0.10 recall@10
+  are noise, which is why most ablation verdicts here are "no measurable gain".
+* The demo's rate limits live in process memory, which is right for one replica and wrong
+  for several (they'd move to Redis). The daily budget is checked before a call and charged
+  after, so two concurrent questions can overshoot it by a few cents.
+* The corpus is a frozen snapshot of three fiscal years; nothing re-indexes when a company
+  files a new 10-K. Incremental indexing exists (`tenk index` only touches changed filings),
+  but there is no scheduled job running it.
 
-## Roadmap
+## What I'd do next
+
+In order of expected impact on answer quality, based on where the evaluation says the
+errors are:
+
+1. **Query rewriting for paraphrase gaps.** Most remaining retrieval misses have the right
+   filing at rank 1 and the wrong passage ("headcount" vs "employed approximately 223,000
+   people"). HyDE-style rewriting, phrased the way a filing would say it, measured on
+   held-out 2 with the decision rule written first, as the scope experiment was.
+2. **Answer the half you have.** Comparisons are declined when retrieval finds one company's
+   evidence but not the other's. A per-company retrieval budget, or answering partially with
+   an explicit gap, would convert many of the 15% false declines.
+3. **Hard-filter explicit years only.** The scope experiment's failure was "in 2024" treated
+   as uncertain. Rules for explicit years plus an LLM only for described periods ("the year
+   the spin-off closed") was the obvious variant not yet tried.
+4. **A bigger, less author-biased question set**, partly written by someone who hasn't read
+   the filings, so that smaller effects (the reranker on held-out sets) can be resolved.
+5. **Table-aware citations**: map a cited Markdown table row back to the filing's HTML so
+   table citations highlight on sec.gov like text citations do.
+
+## Milestones
 
 1. ~~Ingestion, naive baseline, evaluation harness~~
 2. ~~Hybrid search, metadata filters, reranking and decomposition, each measured against the
    baseline~~
-   (Next: LLM query rewriting for paraphrase gaps, and a held-out question set.)
 3. ~~Answers from Claude with inline citations to exact passages, and abstention when
-   retrieval is weak; faithfulness and citation accuracy metrics~~
-   (LLM-decided query scope measured and not adopted; see above.)
+   retrieval is weak; faithfulness and citation accuracy metrics~~ (LLM-decided query scope
+   measured and not adopted)
 4. ~~Demo UI showing the retrieval trace beside each answer, with streaming and a
    side-by-side comparison of pipeline variants~~
-5. Deployment with rate limits and a spend cap; write-up
+5. ~~Deployment with rate limits and a spend cap; write-up~~
