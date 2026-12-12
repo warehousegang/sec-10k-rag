@@ -55,43 +55,59 @@ def index(
 
 
 @app.command()
-def search(query: str, chunker: str = "structured", k: int = 5) -> None:
-    """Run the baseline retriever for one query and print the hits."""
+def search(query: str, chunker: str = "structured", variant: str = "", k: int = 5) -> None:
+    """Run a retrieval pipeline for one query and print the hits with their stage scores."""
     from tenk.db import connect
-    from tenk.retrieval.dense import DenseRetriever
+    from tenk.retrieval.pipeline import DEFAULT_VARIANT, VARIANTS, RetrievalPipeline
 
     with connect() as conn:
-        for h in DenseRetriever(conn, chunker).search(query, k):
+        pipeline = RetrievalPipeline(conn, VARIANTS[variant or DEFAULT_VARIANT](chunker))
+        hits = pipeline.search(query, k)
+        typer.echo(f"{pipeline.name}  scope={pipeline.last_trace.scope}")
+        for h in hits:
             typer.echo(f"{h.score:.3f}  {h.ticker} FY{h.fiscal_year} Item {h.item} p.{h.page_start}"
-                       f"  {h.heading[:60]}")  # fmt: skip
+                       f"  {h.heading[:60]}  {h.debug}")  # fmt: skip
             typer.echo("      " + h.text[:200].replace("\n", " ") + "\n")
 
 
 @app.command("eval")
 def run_evaluation(
     golden: Path = typer.Option(Path("eval/golden.yaml")),
+    variant: list[str] = typer.Option(["dense"], help="Pipeline presets, see VARIANTS."),
     chunker: list[str] = typer.Option(DEFAULT_CHUNKERS),
     out: Path = typer.Option(Path("eval/results")),
-    readme: Path | None = typer.Option(None, help="Also update this file's results tables."),
+    table: str = typer.Option("baseline", help="Name of the results table to write."),
+    readme: Path | None = typer.Option(None, help="Also update this table in this file."),
 ) -> None:
-    """Score retrievers on the golden set; writes eval/results/*.json and a Markdown table."""
+    """Score each variant x chunker on the golden set; writes eval/results/ and a table.
+
+    The README holds each table between <!-- results:NAME --> markers (and NAME-by-type).
+    """
     from tenk.db import connect
     from tenk.eval.golden import load_golden
     from tenk.eval.run import markdown_by_type, markdown_table, run_eval
-    from tenk.retrieval.dense import DenseRetriever
+    from tenk.retrieval.pipeline import VARIANTS, RetrievalPipeline
 
+    unknown = set(variant) - VARIANTS.keys()
+    if unknown:
+        raise typer.BadParameter(f"unknown variant(s) {unknown}; choose from {list(VARIANTS)}")
     questions = load_golden(golden)
+    summaries = []
     with connect() as conn:
-        summaries = [run_eval(DenseRetriever(conn, c), questions, out) for c in chunker]
+        for v in variant:
+            for c in chunker:
+                pipeline = RetrievalPipeline(conn, VARIANTS[v](c))
+                summaries.append(run_eval(pipeline, questions, out))
+                typer.echo(f"{pipeline.name}: recall@10 {summaries[-1]['overall']['recall@10']}")
     overall, by_type = markdown_table(summaries), markdown_by_type(summaries)
-    (out / "retrieval.md").write_text(f"{overall}\n\n{by_type}\n")
+    (out / f"{table}.md").write_text(f"{overall}\n\n{by_type}\n")
     typer.echo(f"{overall}\n\n{by_type}")
     if readme:
         text = readme.read_text()
-        for name, table in (("overall", overall), ("by-type", by_type)):
+        for name, body in ((table, overall), (f"{table}-by-type", by_type)):
             text = re.sub(
                 rf"(<!-- results:{name} -->\n).*?(\n<!-- /results:{name} -->)",
-                lambda m, t=table: m[1] + t + m[2],
+                lambda m, t=body: m[1] + t + m[2],
                 text,
                 flags=re.S,
             )

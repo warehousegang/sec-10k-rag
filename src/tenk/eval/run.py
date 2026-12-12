@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import statistics
 import time
 from collections import defaultdict
@@ -51,6 +52,12 @@ def evaluate_question(retriever: Retriever, q: GoldenQuestion, k_max: int) -> Qu
         metrics["filing_precision@10"] = sum(
             (h.ticker, h.fiscal_year) in filings for h in top
         ) / len(top)
+    trace = getattr(retriever, "last_trace", None)
+    if trace is not None and trace.scope.get("tickers"):
+        in_scope = {tuple(f) for f in trace.scope["filings"]}
+        metrics["evidence_filings_in_scope"] = len(filings & in_scope) / len(filings)
+    elif trace is not None:
+        metrics["evidence_filings_in_scope"] = 1.0  # no filter applied: everything in scope
     retrieved = [
         {"rank": r + 1, "chunk_id": h.chunk_id, "score": round(h.score, 4), "ticker": h.ticker,
          "fiscal_year": h.fiscal_year, "item": h.item, "page": h.page_start,
@@ -62,8 +69,11 @@ def evaluate_question(retriever: Retriever, q: GoldenQuestion, k_max: int) -> Qu
 
 def summarize(results: list[QuestionResult]) -> dict:
     def mean_metrics(rs: list[QuestionResult]) -> dict[str, float]:
-        keys = rs[0].metrics.keys()
-        return {k: round(statistics.fmean(r.metrics[k] for r in rs), 4) for k in keys}
+        keys = {k for r in rs for k in r.metrics}
+        return {
+            k: round(statistics.fmean(r.metrics[k] for r in rs if k in r.metrics), 4)
+            for k in sorted(keys)
+        }
 
     by_type: dict[str, list[QuestionResult]] = defaultdict(list)
     for r in results:
@@ -86,7 +96,7 @@ def run_eval(retriever: Retriever, questions: list[GoldenQuestion], out_dir: Pat
     results = [evaluate_question(retriever, q, k_max) for q in answerable]
     summary = {"retriever": retriever.name, **summarize(results)}
     out_dir.mkdir(parents=True, exist_ok=True)
-    slug = retriever.name.replace("[", "_").replace("]", "")
+    slug = re.sub(r"[^a-z0-9]+", "_", retriever.name.lower()).strip("_")
     (out_dir / f"{slug}.summary.json").write_text(json.dumps(summary, indent=2))
     with (out_dir / f"{slug}.questions.jsonl").open("w") as f:
         for r in results:

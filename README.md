@@ -7,62 +7,155 @@ tech, finance, healthcare, energy, industrials and consumer), about 18,000 pages
 HTML with roughly 16,800 tables. Every retrieval change is scored against a fixed golden
 question set before it is called an improvement.
 
-> **Status: milestone 1 of 5** (ingestion, naive baseline, evaluation harness). Hybrid search
-> and reranking, grounded answers with citations, the demo UI and deployment come next; see
-> [Roadmap](#roadmap).
+> **Status: milestone 2 of 5** (ingestion and evaluation harness; hybrid retrieval, filters
+> and reranking, each measured). Grounded answers with citations, the demo UI and deployment
+> come next; see [Roadmap](#roadmap).
 
-## Baseline results
+## Results
 
-Dense retrieval only (top-k cosine over `snowflake-arctic-embed-xs` embeddings in pgvector, no
-query rewriting, no keyword signal, no reranking), on the 61 answerable golden questions.
-A chunk counts as relevant when it comes from the right filing and contains the evidence
-quote (see [Evaluation](#evaluation)).
+All numbers are on the 61 answerable golden questions, scored at the evidence level (see
+[Evaluation](#evaluation)). With this many questions, differences under about 0.10 recall@10
+are within noise; 95% intervals below are paired bootstrap over questions.
 
-<!-- results:overall -->
+### Retrieval pipeline (structured chunks)
+
+<!-- results:retrieval -->
 | Retriever | recall@5 | recall@10 | recall@20 | mrr | ndcg@10 | hit@1 | right company in top 10 | right filing in top 10 | p50 ms |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| dense[fixed] | 0.287 | 0.385 | 0.533 | 0.197 | 0.227 | 0.098 | 0.867 | 0.343 | 9 |
-| dense[structured] | 0.402 | 0.549 | 0.713 | 0.311 | 0.352 | 0.197 | 0.993 | 0.534 | 16 |
-<!-- /results:overall -->
+| dense [structured] | 0.402 | 0.549 | 0.713 | 0.311 | 0.352 | 0.197 | 0.993 | 0.534 | 8 |
+| bm25 [structured] | 0.295 | 0.402 | 0.492 | 0.251 | 0.276 | 0.197 | 0.805 | 0.425 | 3 |
+| hybrid [structured] | 0.451 | 0.533 | 0.721 | 0.308 | 0.350 | 0.180 | 0.954 | 0.502 | 10 |
+| dense + filters [structured] | 0.516 | 0.713 | 0.828 | 0.417 | 0.474 | 0.295 | 1.000 | 0.992 | 10 |
+| hybrid + filters [structured] | 0.541 | 0.705 | 0.844 | 0.409 | 0.471 | 0.262 | 1.000 | 0.993 | 10 |
+| hybrid + filters + decompose [structured] | 0.533 | 0.689 | 0.811 | 0.420 | 0.471 | 0.279 | 1.000 | 0.992 | 10 |
+| hybrid + rerank:minilm [structured] | 0.508 | 0.647 | 0.779 | 0.395 | 0.439 | 0.262 | 0.971 | 0.523 | 1574 |
+| dense + filters + rerank:minilm [structured] | 0.623 | 0.746 | 0.869 | 0.498 | 0.537 | 0.361 | 1.000 | 0.890 | 1738 |
+| hybrid + filters + rerank:minilm [structured] | 0.615 | 0.746 | 0.910 | 0.509 | 0.542 | 0.361 | 1.000 | 0.910 | 1800 |
+| hybrid + filters + decompose + rerank:minilm [structured] | 0.615 | 0.746 | 0.910 | 0.497 | 0.534 | 0.328 | 1.000 | 0.903 | 1944 |
+<!-- /results:retrieval -->
 
 Recall@10 by question type:
 
-<!-- results:by-type -->
+<!-- results:retrieval-by-type -->
 | recall@10 | comparison (n=7) | factual (n=7) | multi_hop (n=7) | numeric (n=40) |
 |---|---:|---:|---:|---:|
-| dense[fixed] | 0.286 | 0.714 | 0.357 | 0.350 |
-| dense[structured] | 0.214 | 0.857 | 0.429 | 0.575 |
-<!-- /results:by-type -->
+| dense [structured] | 0.214 | 0.857 | 0.429 | 0.575 |
+| bm25 [structured] | 0.214 | 0.714 | 0.286 | 0.400 |
+| hybrid [structured] | 0.214 | 1.000 | 0.286 | 0.550 |
+| dense + filters [structured] | 0.500 | 1.000 | 0.429 | 0.750 |
+| hybrid + filters [structured] | 0.714 | 1.000 | 0.429 | 0.700 |
+| hybrid + filters + decompose [structured] | 0.643 | 1.000 | 0.357 | 0.700 |
+| hybrid + rerank:minilm [structured] | 0.286 | 1.000 | 0.643 | 0.650 |
+| dense + filters + rerank:minilm [structured] | 0.429 | 1.000 | 0.643 | 0.775 |
+| hybrid + filters + rerank:minilm [structured] | 0.429 | 1.000 | 0.643 | 0.775 |
+| hybrid + filters + decompose + rerank:minilm [structured] | 0.429 | 1.000 | 0.643 | 0.775 |
+<!-- /results:retrieval-by-type -->
 
-<!-- results:notes -->
-What the baseline shows (n = 61 answerable questions, so treat small gaps as noise):
+What each stage bought on the golden set, measured against the one before it:
 
-* **Structure-aware chunking is a real gain.** Recall@10 rises from 0.385 to 0.549
-  (+0.164, paired bootstrap 95% CI +0.04 to +0.30) and MRR from 0.197 to 0.311. The
-  structured chunker also changes two things at once, chunk boundaries and the embedded
-  context header, so milestone 2 will separate them with a header-only ablation.
-* **The dominant failure is the year, not the company.** With the structured chunks, 99% of
-  the top 10 come from the right company but only 53% from the right filing: each company
-  has three near-identical annual reports, and "fiscal 2025" in a query barely moves a dense
-  embedding. Of the 30 questions with incomplete recall@10, 11 have a wrong-year chunk at
-  rank 1 and 19 the right filing but the wrong passage. Metadata filtering on ticker and
-  year extracted from the query is the obvious next lever.
-* **Questions that need two companies are the weakest** (recall@10 0.21 for comparisons):
-  one query vector lands near one company's passages. That is the case for query
-  decomposition.
-* **Numbers in tables are hard for dense retrieval alone** (numeric recall@10 0.575).
-  Exact tokens like "Total Backlog" or "Keytruda" are what BM25 is good at, which is the
-  case for hybrid search.
-* Latency is the median per query including query embedding, on 4 vCPUs with no load.
-<!-- /results:notes -->
+| Step | recall@10 | MRR | Verdict |
+|---|---|---|---|
+| Baseline: dense | 0.549 | 0.311 | |
+| + ticker/year scope from the question | +0.164 [+0.07, +0.26] | +0.106 [+0.06, +0.15] | Large here, but **did not hold up on held-out questions** (below). |
+| + BM25 hybrid (RRF) | −0.008 [−0.12, +0.11] | −0.008 | **No measurable gain.** Raises recall@20; helps comparisons, costs numeric questions. |
+| + cross-encoder rerank (top 30) | +0.041 [−0.07, +0.15] | +0.100 [−0.01, +0.21] | **Better ordering**: hit@1 0.26 → 0.36. The one stage that helped on every question set. Costs ~1.5 s per query on CPU. |
+| + per-filing decomposition | −0.016 [−0.04, 0.00] | +0.011 | **No gain**: once both filings are in the candidate pool, the misses are passage-level. |
+| **All kept stages vs baseline** | **+0.197 [+0.09, +0.31]** | **+0.198 [+0.09, +0.30]** | Default pipeline: `hybrid+filters+rerank`. |
+
+### Chunking: what actually helps
+
+<!-- results:chunking -->
+| Retriever | recall@5 | recall@10 | recall@20 | mrr | ndcg@10 | hit@1 | right company in top 10 | right filing in top 10 | p50 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| dense [fixed] | 0.287 | 0.385 | 0.533 | 0.197 | 0.227 | 0.098 | 0.867 | 0.343 | 66 |
+| dense [structured_nohdr] | 0.303 | 0.361 | 0.426 | 0.209 | 0.237 | 0.131 | 0.787 | 0.325 | 97 |
+| dense [structured] | 0.402 | 0.549 | 0.713 | 0.311 | 0.352 | 0.197 | 0.993 | 0.534 | 8 |
+| dense + filters [fixed] | 0.467 | 0.574 | 0.697 | 0.339 | 0.376 | 0.213 | 1.000 | 0.993 | 16 |
+| dense + filters [structured_nohdr] | 0.410 | 0.533 | 0.607 | 0.313 | 0.357 | 0.197 | 1.000 | 0.992 | 20 |
+| dense + filters [structured] | 0.516 | 0.713 | 0.828 | 0.417 | 0.474 | 0.295 | 1.000 | 0.992 | 9 |
+<!-- /results:chunking -->
+
+<!-- results:chunking-by-type -->
+| recall@10 | comparison (n=7) | factual (n=7) | multi_hop (n=7) | numeric (n=40) |
+|---|---:|---:|---:|---:|
+| dense [fixed] | 0.286 | 0.714 | 0.357 | 0.350 |
+| dense [structured_nohdr] | 0.071 | 0.571 | 0.500 | 0.350 |
+| dense [structured] | 0.214 | 0.857 | 0.429 | 0.575 |
+| dense + filters [fixed] | 0.571 | 0.714 | 0.429 | 0.575 |
+| dense + filters [structured_nohdr] | 0.214 | 0.857 | 0.571 | 0.525 |
+| dense + filters [structured] | 0.500 | 1.000 | 0.429 | 0.750 |
+<!-- /results:chunking-by-type -->
+
+`structured_nohdr` uses the structured chunker's boundaries but embeds the passage alone.
+It separates the two things milestone 1's comparison mixed together:
+
+* **The context header is the whole gain.** Adding the one-line header (company, fiscal
+  year, Item, sub-heading) to what is embedded is worth +0.189 recall@10 [+0.09, +0.30].
+  It still helps with filters on (+0.18), so it is not just identifying the company: the
+  Item and sub-heading tell the embedding what a passage is about, which a table full of
+  numbers can't.
+* **Respecting section and paragraph boundaries alone did nothing** (−0.025 vs fixed
+  windows, CI spans zero). The careful splitting matters for citations and for showing
+  readable passages, not for retrieval.
+
+### Held-out check
+
+The golden set was used to develop the pipeline, so two held-out sets were written after
+it was frozen, from filings and sections the golden set doesn't use (mostly 2023 and 2024
+reports), and committed before being scored:
+
+| Question set | n | Baseline recall@10 | Full pipeline recall@10 | Δ recall@10 | Δ MRR | Scope filters alone, Δ recall@10 |
+|---|---:|---:|---:|---|---|---|
+| golden (development) | 61 | 0.549 | 0.746 | +0.197 [+0.09, +0.31] | +0.198 [+0.09, +0.30] | +0.164 [+0.07, +0.26] |
+| held-out 1 (now development, see below) | 30 | 0.717 | 0.817 | +0.100 [−0.07, +0.27] | +0.132 [−0.02, +0.28] | +0.017 [−0.08, +0.12] |
+| held-out 2 | 29 | 0.862 | 0.897 | +0.034 [−0.10, +0.17] | +0.018 [−0.12, +0.16] | −0.069 [−0.21, +0.07] |
+
+What this says:
+
+* **The scope filters are where the golden-set gain came from, and they don't generalise.**
+  The first held-out set exposed two flaws: "FY25" wasn't parsed, and a question with no
+  year was hard-filtered to the latest report even when the fact was only in an older one.
+  Both are fixed (two-digit fiscal years; with no year, all of the company's reports are
+  searched and the latest is preferred through extra fused rankings rather than a filter).
+  That made held-out 1 a development set, so held-out 2 was written next. On it, scope
+  filtering still costs three questions: a year in the question that describes the fact
+  rather than the report ("committed to deliver gas from 2024 through 2026", found in the
+  2023 report), and two questions with no year whose labelled evidence is in an older
+  report while the latest report states a newer figure. The last two are arguably label
+  problems (an undated question should be answered from the latest report), but that is the
+  point: rule-based scoping makes confident decisions the question doesn't support.
+* **The questions are easier than the golden set.** Held-out questions are mostly single
+  MD&A sentences with distinctive terms, so the baseline already finds 86% of the evidence
+  on held-out 2. The golden set has more table lookups, comparisons and multi-hop questions.
+* **Reranking is the stage that held up.** It improved recall@10 and MRR on all three sets,
+  though on the held-out sets alone the intervals include zero.
+* Net: the pipeline is at least as good as the baseline everywhere, with a large, real gain
+  on the harder golden questions, but this evaluation does not support claiming that the
+  scope rules generalise. Letting an LLM decide scope (and whether to filter at all) and
+  measuring it on held-out 2 is the next experiment.
+
+### What's left
+
+On the golden set, the questions that still miss evidence in the top 10 almost all have the
+right filing at rank 1 but the wrong passage. Most are paraphrase gaps: "workforce" or "headcount" in the question
+against "employed approximately 223,000 people" in the filing, or a comparison question
+whose wording fits neither company's passage. A real query rewriter (one sub-question per
+company or year, phrased the way a filing would say it) is the next thing to try. That needs
+an LLM call, which arrives with milestone 3.
+
+The filters are rules: an alias table for the 50 companies and a year parser. They were
+checked against this golden set, and one rule was added after a miss (a bare "2025" for a
+January year-end company reaches both annual reports that overlap 2025), so their score
+here is optimistic; the held-out check above measures by how much.
 
 ## How it works
 
 ```
-EDGAR ──► download ──► parse ──► chunk ──► embed ──► Postgres + pgvector ──► retrieve ──► eval
-          (cached,     (items,   (fixed |  (local     (one partition and        (dense
-           rate-       pages,    struct-   ONNX,      HNSW index per            baseline)
-           limited)    tables)   ured)     CPU)       chunking strategy)
+EDGAR ─► download ─► parse ─► chunk ─► embed ─► Postgres + pgvector ┐
+         (cached,    (items,   (fixed | (local    (HNSW per chunker)  ├─► fuse (RRF) ─► rerank ─► eval
+          rate-       pages,   struct-   ONNX)    BM25 index (bm25s) ─┘    ▲
+          limited)    tables)  ured)                                       │
+question ─► scope: companies + fiscal years named ─► filter to those filings ┘
 ```
 
 | Stage | Module | What it does |
@@ -71,7 +164,9 @@ EDGAR ──► download ──► parse ──► chunk ──► embed ──�
 | Parse | `tenk.ingest.parse` | Inline-XBRL HTML to ordered text and table blocks with page, 10-K Item and sub-heading. |
 | Chunk | `tenk.ingest.chunk` | Two strategies, so their effect can be measured (below). |
 | Index | `tenk.ingest.pipeline` | Incremental: a filing is re-chunked only when its bytes, the parser, the chunker or the model change. |
-| Retrieve | `tenk.retrieval.dense` | The baseline every later retriever is measured against. |
+| Scope | `tenk.retrieval.query` | Companies and years named in the question, mapped to the filings to search. |
+| Retrieve | `tenk.retrieval.dense`, `.sparse` | Dense (pgvector, exact scan when filtered) and BM25 (bm25s). |
+| Fuse, rerank | `tenk.retrieval.pipeline` | RRF fusion, cross-encoder rerank, optional per-filing decomposition; every stage switchable for ablations, per-stage scores kept for the trace. |
 | Evaluate | `tenk.eval` | Evidence-level recall@k, MRR and nDCG over the golden set, overall and by question type. |
 
 ### Chunking strategies
@@ -137,8 +232,15 @@ milestone 3.
 ## Design decisions
 
 * **Postgres + pgvector, not a dedicated vector DB.** One database holds documents,
-  chunks, vectors and (next milestone) the full-text index for BM25-style search, so hybrid
-  retrieval is a SQL query rather than two systems to keep in sync. Chunks are
+  chunks and vectors. pgvector 0.6's HNSW index filters after the approximate search, so a
+  filtered query (a few hundred chunks of one filing) runs as an exact scan instead, which
+  is both correct and fast at this size.
+* **Real BM25, not Postgres `ts_rank`.** `ts_rank` has no inverse document frequency, which
+  matters when "revenue" is on every page and "Keytruda" on a handful. The sparse side is
+  Okapi BM25 (bm25s, stemmed), built from the chunks table and cached on disk.
+* **Rules before an LLM for query scope.** The corpus is a closed set of 50 companies, so an
+  alias table and a year parser are deterministic, free and easy to test. An LLM rewriter
+  can replace them later and be measured against them. Chunks are
   list-partitioned by chunker, so each strategy has its own HNSW index and queries never
   post-filter the other strategies' vectors.
 * **Local CPU embeddings.** `snowflake-arctic-embed-xs` via fastembed (ONNX): no API key, no
@@ -163,7 +265,19 @@ make eval                     # score retrievers; writes eval/results/
 ```
 
 Locally without Docker: `uv sync`, then `uv run tenk download`, `uv run tenk index`,
-`uv run tenk eval`. `uv run tenk search "question"` prints the baseline's top hits.
+`uv run tenk eval`. `uv run tenk search "question"` prints the default pipeline's top hits
+with per-stage scores; `--variant dense` gives the baseline. The two results tables above
+come from:
+
+```bash
+tenk eval --table retrieval --chunker structured --variant dense --variant bm25 \
+  --variant hybrid --variant dense+filters --variant hybrid+filters \
+  --variant hybrid+filters+decompose --variant hybrid+rerank --variant dense+filters+rerank \
+  --variant hybrid+filters+rerank --variant hybrid+filters+decompose+rerank --readme README.md
+tenk index --chunker structured_nohdr
+tenk eval --table chunking --chunker fixed --chunker structured_nohdr --chunker structured \
+  --variant dense --variant dense+filters --readme README.md
+```
 
 Indexing all 112,801 chunks (both strategies) took about 70 minutes on 4 CPU cores.
 
@@ -172,16 +286,18 @@ Indexing all 112,801 chunks (both strategies) took about 70 minutes on 4 CPU cor
 * Item labels are missing for GE Aerospace and Intel (see above).
 * Tables are rendered as Markdown rows; multi-level column headers are flattened, so a number
   is retrievable but its column can be ambiguous without the header row.
+* Reranking adds ~1.5 s per query on 4 vCPUs (MiniLM-L6 cross-encoder over 30 passages).
+  A GPU, a smaller candidate pool or a distilled reranker would cut that.
 * The golden set was written by one person against filings they had read, so it can lean
   toward facts stated in a single sentence. Multi-hop and comparison questions are the
   counterweight, and it will grow.
 
 ## Roadmap
 
-1. ~~Ingestion, naive baseline, evaluation harness~~ (this milestone)
-2. Hybrid search (Postgres full-text + dense, reciprocal rank fusion), a cross-encoder
-   reranker, metadata filters (ticker, year, Item) and query decomposition for multi-part
-   questions, each measured against this baseline
+1. ~~Ingestion, naive baseline, evaluation harness~~
+2. ~~Hybrid search, metadata filters, reranking and decomposition, each measured against the
+   baseline~~
+   (Next: LLM query rewriting for paraphrase gaps, and a held-out question set.)
 3. Answers from Claude with inline citations to exact passages, and abstention when
    retrieval is weak; faithfulness and citation accuracy metrics
 4. Demo UI showing the retrieval trace beside each answer
