@@ -20,6 +20,7 @@ from functools import lru_cache
 import psycopg
 from fastembed.rerank.cross_encoder import TextCrossEncoder
 
+from tenk.embed import onnx_threads
 from tenk.llm import CallStats
 from tenk.retrieval.base import Hit
 from tenk.retrieval.dense import DenseRetriever
@@ -37,7 +38,7 @@ RERANKERS = {
 
 @lru_cache(maxsize=2)
 def _cross_encoder(model: str) -> TextCrossEncoder:
-    return TextCrossEncoder(model)
+    return TextCrossEncoder(model, threads=onnx_threads())
 
 
 def rrf(rankings: dict[str, list[Hit]], k: int = RRF_K) -> list[Hit]:

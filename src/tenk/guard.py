@@ -14,6 +14,7 @@ import sqlite3
 import threading
 import time
 from collections import defaultdict, deque
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -53,16 +54,29 @@ class RateLimiter:
 
 
 class Gate:
-    """Non-blocking cap on concurrent work: a busy server says so instead of queueing."""
+    """Cap on concurrent CPU-heavy work. A caller waits up to `timeout` seconds for a slot,
+    then gets refused, so a burst queues briefly instead of piling onto the CPU."""
 
-    def __init__(self, size: int):
+    def __init__(self, size: int, timeout: float = 0.0):
         self._sem = threading.BoundedSemaphore(size)
+        self.timeout = timeout
 
     def try_enter(self) -> bool:
+        if self.timeout > 0:
+            return self._sem.acquire(timeout=self.timeout)
         return self._sem.acquire(blocking=False)
 
     def leave(self) -> None:
         self._sem.release()
+
+    @contextmanager
+    def slot(self, busy: Exception):
+        if not self.try_enter():
+            raise busy
+        try:
+            yield
+        finally:
+            self.leave()
 
 
 def today() -> str:

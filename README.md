@@ -7,7 +7,7 @@ tech, finance, healthcare, energy, industrials and consumer), about 18,000 pages
 HTML with roughly 16,800 tables. Every retrieval change is scored against a fixed golden
 question set before it is called an improvement.
 
-**Live demo: <!-- demo-url -->_coming soon_<!-- /demo-url -->** · [How it was built](docs/blog-post.md)
+**Live demo: <!-- demo-url -->[sec-10k-rag-production.up.railway.app](https://sec-10k-rag-production.up.railway.app)<!-- /demo-url -->** · [How it was built](docs/blog-post.md)
 
 ![The demo: a cited answer beside its retrieval trace](docs/demo-trace.png)
 
@@ -320,7 +320,7 @@ dashboards).
 |---|---|---|
 | Daily API budget | $2.00 (`DAILY_BUDGET_USD`) | Spend per UTC day is kept in SQLite on a volume and checked before every paid call. Once it's spent, new questions are declined politely and cached ones (including every example) still work. A separate Anthropic workspace with its own monthly limit is the backstop behind it. |
 | Per-visitor rate limit | 5/minute, 40/day | Sliding windows keyed on the client address from Railway's `X-Real-IP`. These are for fairness: the budget is the hard cap even if an address is spoofed. |
-| Questions in flight | 2 | Reranking is CPU-bound, so a third concurrent question gets "busy, try again" instead of making everyone wait. |
+| Retrievals in flight | 2, others queue up to 20 s | Embedding and reranking are CPU-bound, so at most two run at once and the rest wait their turn (then get "busy, try again"). Cached retrievals and answer streaming take no slot, and the ONNX thread count follows the container's CPU quota rather than the host's core count. |
 | Response cache | all Claude calls | Keyed by a hash of the full request body, so a repeated question (or an evaluated one) replays at reading pace for free. Retrieval results are cached in memory. |
 
 Every answered question logs one JSON line, for example:

@@ -25,12 +25,19 @@ class Settings(BaseSettings):
     # chunks per chunker on a small box and for query latency on the demo server.
     embedding_model: str = "snowflake/snowflake-arctic-embed-xs"
     embedding_dim: int = 384
+    # Threads for the ONNX models (embedding, reranker). 0: the container's CPU quota, since
+    # a container usually sees every host core and oversubscribing a small quota is slow.
+    onnx_threads: int = 0
 
     # Public demo limits (the API server only; CLI evaluation runs are not capped).
     daily_budget_usd: float = 2.0  # Claude spend per UTC day; cached answers stay free
     rate_limit_per_minute: int = 5  # questions per client; 0 turns a limit off
     rate_limit_per_day: int = 40
-    max_concurrent_questions: int = 2  # beyond this the server answers 503 instead of queueing
+    # Retrievals (embedding + rerank, CPU-bound) running at once; others wait up to
+    # queue_seconds for a slot, then get a "busy" reply. Cached retrievals and answer
+    # generation (network-bound) don't take a slot.
+    max_concurrent_questions: int = 2
+    queue_seconds: float = 20.0
     # Header carrying the client address when behind a proxy: X-Real-IP on Railway. For
     # X-Forwarded-For the last hop is used, the one the proxy appended. Empty: socket peer.
     # Per-client limits are for fairness; the daily budget is the hard backstop either way.
