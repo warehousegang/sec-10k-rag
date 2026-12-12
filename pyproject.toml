@@ -16,6 +16,8 @@ dependencies = [
     "pydantic-settings>=2.6",
     "typer>=0.15",
     "pyyaml>=6.0",
+    "bm25s>=0.3.17",
+    "pystemmer>=3.2.1",
 ]
 
 [dependency-groups]

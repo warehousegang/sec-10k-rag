@@ -1,15 +1,16 @@
-"""HTTP API. Milestone 1 exposes retrieval only; answers, streaming and the trace come later."""
+"""HTTP API. Retrieval only for now; answers and streaming come in milestone 3."""
 
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, HTTPException, Query
 from pgvector.psycopg import register_vector
 from psycopg_pool import ConnectionPool
 
 from tenk.config import get_settings
-from tenk.retrieval.dense import DenseRetriever
+from tenk.ingest.chunk import CHUNKERS
+from tenk.retrieval.pipeline import DEFAULT_VARIANT, VARIANTS, RetrievalPipeline
 
 pool: ConnectionPool | None = None
 
@@ -32,9 +33,23 @@ def healthz() -> dict:
 
 
 @app.get("/search")
-def search(q: str = Query(min_length=3, max_length=500), k: int = Query(10, ge=1, le=50),
-           chunker: str = "structured") -> dict:  # fmt: skip
+def search(
+    q: str = Query(min_length=3, max_length=500),
+    k: int = Query(10, ge=1, le=50),
+    chunker: str = "structured",
+    variant: str = DEFAULT_VARIANT,
+) -> dict:
+    """Retrieve passages for a question, with the per-stage trace."""
+    if variant not in VARIANTS or chunker not in CHUNKERS:
+        raise HTTPException(400, f"variant must be one of {list(VARIANTS)}")
     assert pool is not None
     with pool.connection() as conn:
-        hits = DenseRetriever(conn, chunker).search(q, k)
-    return {"query": q, "retriever": f"dense[{chunker}]", "hits": [h.__dict__ for h in hits]}
+        pipeline = RetrievalPipeline(conn, VARIANTS[variant](chunker))
+        hits = pipeline.search(q, k)
+    return {
+        "query": q,
+        "retriever": pipeline.name,
+        "scope": pipeline.last_trace.scope,
+        "sub_searches": pipeline.last_trace.sub_searches,
+        "hits": [h.__dict__ for h in hits],
+    }

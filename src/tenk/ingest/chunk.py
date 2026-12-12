@@ -108,7 +108,13 @@ def _split_table(md: str, size: int) -> list[str]:
     return parts
 
 
-def chunk_structured(parsed: ParsedFiling, ctx: DocContext, size: int = 300, overlap: int = 40):
+def chunk_structured(
+    parsed: ParsedFiling,
+    ctx: DocContext,
+    size: int = 300,
+    overlap: int = 40,
+    context_header: bool = True,
+):
     chunks: list[Chunk] = []
 
     def emit(kind: str, blocks: list[Block], text: str) -> None:
@@ -117,7 +123,7 @@ def chunk_structured(parsed: ParsedFiling, ctx: DocContext, size: int = 300, ove
         chunks.append(
             Chunk(
                 len(chunks), kind, first.item, first.heading, first.page, last.page,
-                text, f"{header}\n\n{text}",
+                text, f"{header}\n\n{text}" if context_header else text,
             )
         )  # fmt: skip
 
@@ -169,9 +175,15 @@ def chunk_structured(parsed: ParsedFiling, ctx: DocContext, size: int = 300, ove
     return chunks
 
 
+def chunk_structured_no_header(parsed: ParsedFiling, ctx: DocContext):
+    """Ablation: structure-aware boundaries, but embed the passage alone."""
+    return chunk_structured(parsed, ctx, context_header=False)
+
+
 CHUNKERS = {
     "fixed": chunk_fixed,
     "structured": chunk_structured,
+    "structured_nohdr": chunk_structured_no_header,
 }
 
 
