@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Answer } from "./Answer";
+import { Coverage, ExamplePicker, InlineExamples } from "./Examples";
 import { fetchConfig, type Config } from "./api";
 import { Trace } from "./Trace";
 import { useAsk } from "./useAsk";
@@ -116,6 +117,10 @@ function Demo({ config, embed }: { config: Config; embed: boolean }) {
           Ask
         </button>
       </form>
+      <p className="ask-hint">
+        Works best with a company (or two to compare), a fiscal year, and something a 10-K reports: revenue,
+        headcount, backlog, segments, risk factors.
+      </p>
 
       <div className="controls">
         <VariantPicker config={config} value={query.variants[0]} onChange={(v) => setVariant(0, v)} />
@@ -135,13 +140,7 @@ function Demo({ config, embed }: { config: Config; embed: boolean }) {
       {!query.q && <Intro config={config} onAsk={(q) => submit(q)} />}
       {query.q && (
         <>
-          <div className="examples is-inline">
-            {config.examples.slice(0, 5).map((e) => (
-              <button key={e} className={e === query.q ? "is-current" : ""} onClick={() => submit(e)}>
-                {e}
-              </button>
-            ))}
-          </div>
+          <InlineExamples config={config} current={query.q} onAsk={(q) => submit(q)} />
           {query.compare ? (
             <div className="compare">
               {query.variants.map((v, i) => (
@@ -212,17 +211,9 @@ function RunView({ config, q, variant, nonce, compact }: { config: Config; q: st
 }
 
 function Intro({ config, onAsk }: { config: Config; onAsk: (q: string) => void }) {
-  const [showCompanies, setShowCompanies] = useState(false);
   return (
     <section className="intro">
-      <div className="examples">
-        <div className="examples-label">Try one</div>
-        {config.examples.map((e) => (
-          <button key={e} onClick={() => onAsk(e)}>
-            {e}
-          </button>
-        ))}
-      </div>
+      <ExamplePicker config={config} onAsk={onAsk} />
 
       <div className="facts">
         <div>
@@ -242,21 +233,7 @@ function Intro({ config, onAsk }: { config: Config; onAsk: (q: string) => void }
         </div>
       </div>
 
-      <p className="coverage">
-        Covers the three latest 10-Ks of {config.companies.length} companies.{" "}
-        <button className="link-btn" onClick={() => setShowCompanies(!showCompanies)}>
-          {showCompanies ? "Hide list" : "See which"}
-        </button>
-      </p>
-      {showCompanies && (
-        <div className="companies">
-          {config.companies.map((c) => (
-            <span key={c.ticker} title={`${c.name}: FY${c.fiscal_years.join(", FY")}`}>
-              {c.ticker}
-            </span>
-          ))}
-        </div>
-      )}
+      <Coverage companies={config.companies} />
     </section>
   );
 }

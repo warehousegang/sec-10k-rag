@@ -1163,3 +1163,161 @@ button {
 .is-compact .stage-name {
   font-size: 12px;
 }
+
+/* ---------- example questions and coverage ---------- */
+
+.ask-hint {
+  margin: 10px 2px 16px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.picker-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.tab {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  padding: 8px 12px 9px;
+  margin-bottom: -1px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--ink);
+}
+
+.tab.is-active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+
+.tab-n {
+  margin-left: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.picker-actions {
+  display: flex;
+  gap: 6px;
+  padding-bottom: 6px;
+}
+
+.ghost-btn {
+  border: 1px solid var(--rule);
+  background: var(--card);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.ghost-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.ghost-btn.is-accent {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.ghost-btn.is-accent:hover {
+  filter: brightness(1.1);
+  color: #fff;
+}
+
+.picker-hint {
+  margin: 10px 0 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.picker-note {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.examples.is-inline button.is-surprise {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+details.coverage {
+  margin-top: 8px;
+}
+
+details.coverage summary {
+  cursor: pointer;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+
+details.coverage summary:hover {
+  color: var(--accent);
+}
+
+.company-list {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 2px 20px;
+  font-size: 13px;
+}
+
+.company-list li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 3px 0;
+  border-bottom: 1px dotted var(--rule);
+}
+
+.company-list .ticker {
+  font-family: var(--mono);
+  font-size: 12px;
+  width: 44px;
+  flex: none;
+  color: var(--accent);
+}
+
+.company-list .company-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.company-list .years {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}

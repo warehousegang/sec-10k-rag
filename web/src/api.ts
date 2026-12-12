@@ -13,10 +13,18 @@ export interface Company {
   fiscal_years: number[];
 }
 
+export interface ExampleGroup {
+  id: string;
+  label: string;
+  hint: string;
+  questions: string[];
+}
+
 export interface Config {
   default_variant: string;
   variants: Variant[];
   examples: string[];
+  example_groups: ExampleGroup[];
   answer_model: string;
   passages: number;
   min_rerank: number;
