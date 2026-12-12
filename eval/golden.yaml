@@ -1,0 +1,472 @@
+# Golden question set for retrieval and answer evaluation.
+#
+# Each answerable question cites evidence as (ticker, fiscal_year, verbatim quote). A
+# retrieved chunk is relevant when it comes from that filing and contains most of the quote
+# (see tenk.eval.golden.matches), so the same labels score every chunking strategy.
+# Questions are worded the way a user would ask, not copied from the passage, so lexical
+# overlap does not hand any retriever the answer.
+#
+# Types: factual, numeric (single passage); multi_hop (2+ passages, often across years);
+# comparison (2+ companies); unanswerable (not in the corpus; used to test abstention).
+# fiscal_year is the company's own label (Home Depot's year ending Feb 2026 is FY2025).
+version: 1
+questions:
+
+# ---------------------------------------------------------------- numeric
+- id: msft-employees-2026
+  type: numeric
+  question: How many full-time employees did Microsoft have at the end of fiscal 2026?
+  answer: About 223,000 (121,000 in the U.S. and 102,000 internationally) as of June 30, 2026.
+  evidence:
+    - {ticker: MSFT, fiscal_year: 2026, item: "1", quote: "As of June 30, 2026, we employed approximately 223,000 people on a full-time basis, 121,000 in the U.S. and 102,000 internationally."}
+
+- id: nvda-employees-2026
+  type: numeric
+  question: What was NVIDIA's headcount at the end of fiscal 2026, and how many of those people work in R&D?
+  answer: About 42,000 employees in 38 countries, 31,000 of them in research and development.
+  evidence:
+    - {ticker: NVDA, fiscal_year: 2026, item: "1", quote: "we had approximately 42,000 employees in 38 countries; 31,000 were engaged in research and development"}
+
+- id: nvda-datacenter-revenue-2026
+  type: numeric
+  question: How much revenue did NVIDIA's Data Center market platform bring in during fiscal 2026?
+  answer: $193,737 million (vs. $115,186 million in fiscal 2025).
+  evidence:
+    - {ticker: NVDA, fiscal_year: 2026, quote: "| Data Center | $193,737 | $115,186 | $47,525 |"}
+
+- id: nvda-datacenter-growth-2026
+  type: numeric
+  question: By what percentage did NVIDIA's data center revenue grow year over year in fiscal 2026, and what drove it?
+  answer: Up 68%, driven by the platform shifts to accelerated computing and AI.
+  evidence:
+    - {ticker: NVDA, fiscal_year: 2026, item: "7", quote: "Data Center revenue for fiscal year 2026 was up 68% from a year ago. The strong year-on-year growth was driven by the major platform shifts"}
+
+- id: tsla-deliveries-2025
+  type: numeric
+  question: How many cars did Tesla deliver to customers in 2025?
+  answer: Approximately 1.64 million consumer vehicles (1.66 million produced).
+  evidence:
+    - {ticker: TSLA, fiscal_year: 2025, item: "7", quote: "In 2025, we produced approximately 1.66 million consumer vehicles and delivered approximately 1.64 million consumer vehicles."}
+
+- id: mcd-restaurants-2025
+  type: numeric
+  question: How big was McDonald's restaurant system at the end of 2025, and how much of it is run by franchisees?
+  answer: 45,356 restaurants, about 95% franchised.
+  evidence:
+    - {ticker: MCD, fiscal_year: 2025, item: "1", quote: "Of the 45,356 McDonald's restaurants at year-end 2025, approximately 95% were franchised."}
+
+- id: lmt-f35-share-2025
+  type: numeric
+  question: What share of Lockheed Martin's 2025 revenue came from its single largest program?
+  answer: The F-35 program generated 27% of total consolidated sales (67% of Aeronautics' sales).
+  evidence:
+    - {ticker: LMT, fiscal_year: 2025, item: "1", quote: "The F-35 program is our largest program, generating 27% of our total consolidated sales, as well as 67% of Aeronautics’ sales in 2025."}
+
+- id: ups-package-volume-2025
+  type: numeric
+  question: How did UPS's average daily package volume change in 2025?
+  answer: It fell 7.0%, from 22.418 million to 20.847 million packages per day.
+  evidence:
+    - {ticker: UPS, fiscal_year: 2025, quote: "| Average Daily Package Volume (in thousands) | 20,847 | 22,418 | (7.0)% |"}
+
+- id: ko-employees-2025
+  type: numeric
+  question: How many people did Coca-Cola employ at the end of 2025 compared with a year earlier?
+  answer: About 65,900, down from about 69,700 at the end of 2024.
+  evidence:
+    - {ticker: KO, fiscal_year: 2025, item: "1", quote: "As of December 31, 2025 and 2024, our Company had approximately 65,900 and 69,700 employees, respectively"}
+
+- id: cost-international-warehouses-2026
+  type: numeric
+  question: How many Costco warehouses were located outside the United States at the end of fiscal 2026?
+  answer: 292, or 31% of all warehouse locations.
+  evidence:
+    - {ticker: COST, fiscal_year: 2026, item: "1A", quote: "At the end of 2026, we operated 292 warehouses outside of the U.S. (31% of all warehouse locations)"}
+
+- id: cost-membership-fees-2026
+  type: numeric
+  question: How much membership fee revenue did Costco earn in fiscal 2026 and how fast did it grow?
+  answer: $5,907 million, up 11%.
+  evidence:
+    - {ticker: COST, fiscal_year: 2026, item: "7", quote: "Membership fee revenue increased 11% to $5,907, driven by new member sign-ups, membership fee increases, and upgrades to Executive membership"}
+
+- id: cost-renewal-rate-2026
+  type: numeric
+  question: What percentage of Costco members renewed, in the US and Canada and worldwide, at the end of fiscal 2026?
+  answer: 92.3% in the U.S. and Canada and 89.8% worldwide.
+  evidence:
+    - {ticker: COST, fiscal_year: 2026, item: "1", quote: "Our member renewal rate was 92.3% in the U.S. and Canada and 89.8% worldwide at the end of 2026."}
+
+- id: aapl-net-sales-2025
+  type: numeric
+  question: What were Apple's total net sales in fiscal 2025, and how much did they grow?
+  answer: $416,161 million, up 6% from $391,035 million.
+  evidence:
+    - {ticker: AAPL, fiscal_year: 2025, quote: "| Total net sales | $416,161 | 6% | $391,035 | 2% | $383,285 |"}
+
+- id: googl-employees-2025
+  type: numeric
+  question: How many employees did Alphabet have at the end of 2025?
+  answer: 190,820.
+  evidence:
+    - {ticker: GOOGL, fiscal_year: 2025, item: "1", quote: "As of December 31, 2025, Alphabet had 190,820 employees."}
+
+- id: meta-headcount-2025
+  type: numeric
+  question: What was Meta's headcount at the end of 2025 and how did it change over the year?
+  answer: 78,865, up 6% year over year.
+  evidence:
+    - {ticker: META, fiscal_year: 2025, item: "7", quote: "Headcount was 78,865 as of December 31, 2025, an increase of 6% year-over-year."}
+
+- id: amzn-employees-2025
+  type: numeric
+  question: How large was Amazon's workforce at the end of 2025?
+  answer: About 1,576,000 full-time and part-time employees.
+  evidence:
+    - {ticker: AMZN, fiscal_year: 2025, item: "1", quote: "As of December 31, 2025, we employed approximately 1,576,000 full-time and part-time employees."}
+
+- id: wmt-associates-2026
+  type: numeric
+  question: Roughly how many associates did Walmart have as of January 31, 2026?
+  answer: About 2.1 million.
+  evidence:
+    - {ticker: WMT, fiscal_year: 2026, item: "1", quote: "approximately 2.1 million associates as of January 31, 2026, to better serve our customers"}
+
+- id: pg-employees-2026
+  type: numeric
+  question: How many employees did Procter & Gamble have at the end of fiscal 2026, and why did the number change?
+  answer: About 104,000, down 4% because of the ongoing restructuring program.
+  evidence:
+    - {ticker: PG, fiscal_year: 2026, item: "1", quote: "As of June 30, 2026, the Company had approximately 104,000 employees, a decrease of 4% versus the prior year due to the ongoing restructuring program."}
+
+- id: vz-employees-2025
+  type: numeric
+  question: How many full-time-equivalent employees did Verizon have at the end of 2025, and what share were in the US?
+  answer: About 89,900, 89% of them in the U.S.
+  evidence:
+    - {ticker: VZ, fiscal_year: 2025, item: "1", quote: "Verizon has approximately 89,900 employees on a full-time equivalent basis as of December 31, 2025, 89% of whom are based in the U.S."}
+
+- id: ups-employees-2025
+  type: numeric
+  question: How many employees does UPS have, and how are they split between the US and abroad?
+  answer: About 460,000 (excluding seasonal), 370,000 in the U.S. and 90,000 internationally.
+  evidence:
+    - {ticker: UPS, fiscal_year: 2025, item: "1", quote: "We have approximately 460,000 employees (excluding temporary seasonal employees), of which 370,000 are in the U.S. and 90,000 are located internationally."}
+
+- id: bac-employees-2025
+  type: numeric
+  question: How many employees did Bank of America have at the end of 2025?
+  answer: About 213,000 (77% in the U.S.), the same as at the end of 2024.
+  evidence:
+    - {ticker: BAC, fiscal_year: 2025, item: "1", quote: "At both December 31, 2025 and 2024, the Corporation employed approximately 213,000 employees, of which 77 percent and 78 percent, respectively, were located in the U.S."}
+
+- id: nke-employees-2026
+  type: numeric
+  question: How many people worked for Nike at the end of fiscal 2026?
+  answer: About 73,000 worldwide, including retail and part-time employees.
+  evidence:
+    - {ticker: NKE, fiscal_year: 2026, item: "1", quote: "As of May 31, 2026, we had approximately 73,000 employees worldwide, including retail and part-time employees."}
+
+- id: ba-backlog-2025
+  type: numeric
+  question: What was Boeing's total backlog at the end of 2025?
+  answer: $682,207 million, up from $521,336 million a year earlier.
+  evidence:
+    - {ticker: BA, fiscal_year: 2025, quote: "| Total Backlog | $682,207 | $521,336 |"}
+
+- id: cat-backlog-2025
+  type: numeric
+  question: How large was Caterpillar's firm order backlog at the end of 2025 and where did it grow most?
+  answer: About $51.2 billion (vs. $30.0 billion), with the largest increase in Power & Energy.
+  evidence:
+    - {ticker: CAT, fiscal_year: 2025, item: "1", quote: "The dollar amount of backlog believed to be firm was approximately $51.2 billion at December 31, 2025 and $30.0 billion at December 31, 2024."}
+
+- id: orcl-rpo-2026
+  type: numeric
+  question: How much contracted-but-unrecognized revenue did Oracle have at the end of fiscal 2026, and what drove the jump?
+  answer: Remaining performance obligations of $638 billion (vs. $138 billion), mainly from large cloud contracts.
+  evidence:
+    - {ticker: ORCL, fiscal_year: 2026, item: "7", quote: "Remaining performance obligations were $638 billion and $138 billion as of May 31, 2026 and 2025, respectively."}
+
+- id: abbv-skyrizi-us-2025
+  type: numeric
+  question: What were AbbVie's US net revenues from Skyrizi in 2025?
+  answer: $15,202 million (vs. $10,086 million in 2024).
+  evidence:
+    - {ticker: ABBV, fiscal_year: 2025, quote: "| Skyrizi | United States | $15,202 | $10,086 | $6,753 |"}
+
+- id: abbv-humira-2025
+  type: numeric
+  question: How much did AbbVie's Humira revenue fall in 2025, and why?
+  answer: Down 49%, driven by direct biosimilar competition after loss of exclusivity.
+  evidence:
+    - {ticker: ABBV, fiscal_year: 2025, item: "7", quote: "Net revenues for Humira decreased 49% in 2025 primarily driven by continued impact of direct biosimilar competition following the loss of exclusivity."}
+
+- id: mrk-keytruda-2025
+  type: numeric
+  question: How much did Merck's Keytruda franchise sell in 2025?
+  answer: $31,680 million (vs. $29,482 million in 2024).
+  evidence:
+    - {ticker: MRK, fiscal_year: 2025, quote: "| Keytruda/Keytruda Qlex | 31,680 | 29,482 | 25,011 |"}
+
+- id: lly-concentration-2025
+  type: numeric
+  question: How concentrated is Eli Lilly's revenue in its biggest products?
+  answer: Six products or families with more than $3 billion each (Mounjaro, Zepbound, Verzenio, Trulicity, Taltz, Jardiance) were 82% of 2025 revenue.
+  evidence:
+    - {ticker: LLY, fiscal_year: 2025, item: "1A", quote: "We derived direct product and/or collaboration and other revenues of more than $3 billion for each of Mounjaro, Zepbound, Verzenio, Trulicity, Taltz, and Jardiance"}
+
+- id: jpm-cet1-2025
+  type: numeric
+  question: What were JPMorgan Chase's CET1 capital ratios at the end of 2025?
+  answer: 14.6% Standardized and 14.1% Advanced, on CET1 capital of $288.5 billion.
+  evidence:
+    - {ticker: JPM, fiscal_year: 2025, quote: "CET1 capital was $288.5 billion, and the Standardized and Advanced CET1 ratios were 14.6% and 14.1%, respectively."}
+
+- id: v-interchange-accrual-2026
+  type: numeric
+  question: How much did Visa add to its accruals for the interchange litigation in fiscal 2026?
+  answer: $1.6 billion, plus $1.3 billion of additional deposits into the U.S. litigation escrow account.
+  evidence:
+    - {ticker: V, fiscal_year: 2026, item: "7", quote: "During fiscal 2026, we recorded additional accruals of $1.6 billion to address claims associated with the interchange multidistrict litigation."}
+
+- id: jnj-net-debt-2025
+  type: numeric
+  question: What was Johnson & Johnson's net debt at the end of 2025 compared with the prior year?
+  answer: $27.8 billion, up from $12.1 billion.
+  evidence:
+    - {ticker: JNJ, fiscal_year: 2025, item: "7", quote: "the net debt position was $27.8 billion as compared to the prior year of $12.1 billion"}
+
+- id: amd-datacenter-revenue-2025
+  type: numeric
+  question: How much revenue did AMD's Data Center segment generate in 2025?
+  answer: $16,635 million (vs. $12,579 million in 2024).
+  evidence:
+    - {ticker: AMD, fiscal_year: 2025, quote: "| Data Center | $16,635 | $12,579 |"}
+
+- id: csco-sales-force-2026
+  type: numeric
+  question: How many people work in Cisco's sales and marketing organization?
+  answer: About 25,400 as of the end of fiscal 2026.
+  evidence:
+    - {ticker: CSCO, fiscal_year: 2026, item: "1", quote: "our worldwide sales and marketing functions consisted of approximately 25,400 employees, including managers, sales representatives, and technical support personnel"}
+
+- id: pfe-seagen-synergies-2025
+  type: numeric
+  question: What cost savings does Pfizer expect from integrating Seagen, and by when?
+  answer: About $1 billion of annual cost synergies by the end of 2026.
+  evidence:
+    - {ticker: PFE, fiscal_year: 2025, item: "7", quote: "We expect to generate approximately $1 billion of annual cost synergies, to be achieved by the end of 2026"}
+
+- id: amzn-leo-costs-2025
+  type: numeric
+  question: How much were Amazon's satellite internet costs expected to weigh on its Q1 2026 operating income?
+  answer: About $1 billion of higher year-over-year Amazon Leo costs were included in Q1 2026 guidance.
+  evidence:
+    - {ticker: AMZN, fiscal_year: 2025, item: "7", quote: "This guidance includes approximately $1 billion of higher year-over-year Amazon Leo costs as we scale in 2026"}
+
+- id: intc-escrow-shares-2025
+  type: numeric
+  question: How many Intel shares were placed in escrow for the US government under the Secure Enclave program, and at what price?
+  answer: 159 million shares, released at $20.00 per share as Intel receives $3.2 billion of disbursements.
+  evidence:
+    - {ticker: INTC, fiscal_year: 2025, quote: "we issued into escrow 159 million shares of our common stock, to be released to the U.S. government on a $20.00 per share basis"}
+
+- id: googl-wiz-price-2025
+  type: numeric
+  question: How much did Alphabet agree to pay for the cloud security company it agreed to buy in 2025?
+  answer: $32.0 billion for Wiz (and $4.8 billion for Intersect).
+  evidence:
+    - {ticker: GOOGL, fiscal_year: 2025, item: "7", quote: "we entered into definitive agreements to acquire Wiz, a leading cloud security platform, for $32.0 billion"}
+
+- id: dis-fubo-stake-2026
+  type: numeric
+  question: How much of FuboTV does Disney own?
+  answer: About 70%.
+  evidence:
+    - {ticker: DIS, fiscal_year: 2026, item: "1", quote: "FuboTV Inc. (FuboTV) is a U.S. publicly-traded company that operates Fubo and Hulu Live and in which the Company has an approximate 70% interest"}
+
+- id: ko-countries-2025
+  type: numeric
+  question: In how many countries are Coca-Cola's beverages sold?
+  answer: More than 200 countries and territories.
+  evidence:
+    - {ticker: KO, fiscal_year: 2025, item: "1", quote: "sold in the United States since 1886, are now sold in more than 200 countries and territories"}
+
+# ---------------------------------------------------------------- factual
+- id: nvda-h20-export-2025
+  type: factual
+  question: What did the US government require of NVIDIA regarding sales of its H20 chips to China in April 2025?
+  answer: An export license for H20 integrated circuits (and similar chips) to China, including Hong Kong and Macau, and D:5 countries.
+  evidence:
+    - {ticker: NVDA, fiscal_year: 2026, item: "1", quote: "In April 2025, the USG informed us that it requires a license for export to China (including Hong Kong and Macau) and D:5 countries"}
+
+- id: crm-informatica-2026
+  type: factual
+  question: When did Salesforce complete its acquisition of Informatica?
+  answer: In the fourth quarter of fiscal 2026.
+  evidence:
+    - {ticker: CRM, fiscal_year: 2026, item: "1", quote: "The acquisition of Informatica closed in the fourth quarter of fiscal 2026, significantly expanding our trusted data foundations."}
+
+- id: hon-solstice-spinoff-2025
+  type: factual
+  question: Which Honeywell business was spun off in 2025, and under what name?
+  answer: Advanced Materials, spun off on October 30, 2025 as Solstice Advanced Materials, Inc.
+  evidence:
+    - {ticker: HON, fiscal_year: 2025, quote: "On October 30, 2025, we completed the spin-off of our Advanced Materials (AM) business into an independent, publicly traded company named Solstice Advanced Materials"}
+
+- id: meta-obbba-2025
+  type: factual
+  question: What 2025 law lowered Meta's US federal cash tax payments, and through which provisions?
+  answer: The One Big Beautiful Bill Act (July 4, 2025), including immediate expensing of domestic R&D and certain capital expenditures.
+  evidence:
+    - {ticker: META, fiscal_year: 2025, item: "7", quote: "On July 4, 2025, the One Big Beautiful Bill Act (OBBBA) was enacted, introducing several significant U.S. income tax provisions that reduced our U.S. federal cash tax payments"}
+
+- id: wfc-asset-cap-award-2025
+  type: factual
+  question: Why did Wells Fargo pay a special award to its employees in 2025?
+  answer: It was related to the removal of Wells Fargo's asset cap in 2025.
+  evidence:
+    - {ticker: WFC, fiscal_year: 2025, item: "EX-13", quote: "expense for a special award to employees related to the removal of our asset cap in 2025"}
+
+- id: tsla-vehicle-lineup-2025
+  type: factual
+  question: Which consumer vehicle models does Tesla currently manufacture?
+  answer: Five - Model 3, Model Y, Model S, Model X and Cybertruck.
+  evidence:
+    - {ticker: TSLA, fiscal_year: 2025, item: "1", quote: "We currently manufacture five different consumer vehicles – the Model 3, Y, S, X and Cybertruck."}
+
+- id: jnj-orthopaedics-separation-2025
+  type: factual
+  question: Which business is Johnson & Johnson planning to separate?
+  answer: Its Orthopaedics business.
+  evidence:
+    - {ticker: JNJ, fiscal_year: 2025, quote: "the planned separation of the Company's Orthopaedics Business"}
+
+# ---------------------------------------------------------------- multi-hop (2+ passages)
+- id: tsla-deliveries-trend
+  type: multi_hop
+  question: How did Tesla's vehicle deliveries change between 2024 and 2025?
+  answer: They fell from about 1,789,000 in 2024 to about 1.64 million in 2025.
+  evidence:
+    - {ticker: TSLA, fiscal_year: 2024, item: "7", quote: "In 2024, we produced approximately 1,773,000 consumer vehicles and delivered approximately 1,789,000 consumer vehicles."}
+    - {ticker: TSLA, fiscal_year: 2025, item: "7", quote: "In 2025, we produced approximately 1.66 million consumer vehicles and delivered approximately 1.64 million consumer vehicles."}
+
+- id: msft-headcount-trend
+  type: multi_hop
+  question: How did Microsoft's full-time headcount change from June 2025 to June 2026?
+  answer: It fell from about 228,000 to about 223,000.
+  evidence:
+    - {ticker: MSFT, fiscal_year: 2025, item: "1", quote: "As of June 30, 2025, we employed approximately 228,000 people on a full-time basis"}
+    - {ticker: MSFT, fiscal_year: 2026, item: "1", quote: "As of June 30, 2026, we employed approximately 223,000 people on a full-time basis"}
+
+- id: mcd-restaurant-growth
+  type: multi_hop
+  question: How many restaurants did McDonald's add between the end of 2023 and the end of 2025?
+  answer: 3,534 (from 41,822 to 45,356), with about 95% franchised in both years.
+  evidence:
+    - {ticker: MCD, fiscal_year: 2023, item: "1", quote: "Of the 41,822 McDonald's restaurants at year-end 2023, approximately 95% were franchised."}
+    - {ticker: MCD, fiscal_year: 2025, item: "1", quote: "Of the 45,356 McDonald's restaurants at year-end 2025, approximately 95% were franchised."}
+
+- id: lmt-f35-trend
+  type: multi_hop
+  question: Did Lockheed Martin become more or less dependent on the F-35 between 2023 and 2025?
+  answer: More - the F-35 rose from 26% of net sales in 2023 to 27% in 2025.
+  evidence:
+    - {ticker: LMT, fiscal_year: 2023, item: "1", quote: "The F-35 program is our largest program, generating 26% of our total consolidated net sales, as well as 64% of Aeronautics’ net sales in 2023."}
+    - {ticker: LMT, fiscal_year: 2025, item: "1", quote: "The F-35 program is our largest program, generating 27% of our total consolidated sales, as well as 67% of Aeronautics’ sales in 2025."}
+
+- id: nvda-revenue-per-employee
+  type: multi_hop
+  question: Roughly how much Data Center revenue did NVIDIA generate per employee in fiscal 2026?
+  answer: About $4.6 million ($193,737 million over roughly 42,000 employees).
+  evidence:
+    - {ticker: NVDA, fiscal_year: 2026, quote: "| Data Center | $193,737 | $115,186 | $47,525 |"}
+    - {ticker: NVDA, fiscal_year: 2026, item: "1", quote: "we had approximately 42,000 employees in 38 countries"}
+
+- id: abbv-humira-vs-skyrizi
+  type: multi_hop
+  question: How did AbbVie's newer immunology drug offset Humira's decline in 2025?
+  answer: Humira revenue fell 49% while US Skyrizi revenue rose to $15,202 million from $10,086 million.
+  evidence:
+    - {ticker: ABBV, fiscal_year: 2025, item: "7", quote: "Net revenues for Humira decreased 49% in 2025"}
+    - {ticker: ABBV, fiscal_year: 2025, quote: "| Skyrizi | United States | $15,202 | $10,086 | $6,753 |"}
+
+- id: cost-membership-health
+  type: multi_hop
+  question: How healthy was Costco's membership business in fiscal 2026, judging by fee revenue and renewals?
+  answer: Fee revenue grew 11% to $5,907 million, and renewal rates were 92.3% (U.S. and Canada) and 89.8% worldwide.
+  evidence:
+    - {ticker: COST, fiscal_year: 2026, item: "7", quote: "Membership fee revenue increased 11% to $5,907"}
+    - {ticker: COST, fiscal_year: 2026, item: "1", quote: "Our member renewal rate was 92.3% in the U.S. and Canada and 89.8% worldwide at the end of 2026."}
+
+# ---------------------------------------------------------------- comparison (2+ companies)
+- id: cmp-googl-meta-employees
+  type: comparison
+  question: Which had more employees at the end of 2025, Alphabet or Meta, and by how many?
+  answer: Alphabet, with 190,820 vs. Meta's 78,865 (about 112,000 more).
+  evidence:
+    - {ticker: GOOGL, fiscal_year: 2025, item: "1", quote: "As of December 31, 2025, Alphabet had 190,820 employees."}
+    - {ticker: META, fiscal_year: 2025, item: "7", quote: "Headcount was 78,865 as of December 31, 2025"}
+
+- id: cmp-msft-nvda-employees
+  type: comparison
+  question: How does Microsoft's full-time workforce compare with NVIDIA's at the end of their 2026 fiscal years?
+  answer: Microsoft about 223,000 vs. NVIDIA about 42,000 - roughly five times as many.
+  evidence:
+    - {ticker: MSFT, fiscal_year: 2026, item: "1", quote: "As of June 30, 2026, we employed approximately 223,000 people on a full-time basis"}
+    - {ticker: NVDA, fiscal_year: 2026, item: "1", quote: "we had approximately 42,000 employees in 38 countries"}
+
+- id: cmp-ba-cat-backlog
+  type: comparison
+  question: Which had the larger order backlog at the end of 2025, Boeing or Caterpillar?
+  answer: Boeing, with $682.2 billion vs. Caterpillar's roughly $51.2 billion firm backlog.
+  evidence:
+    - {ticker: BA, fiscal_year: 2025, quote: "| Total Backlog | $682,207 | $521,336 |"}
+    - {ticker: CAT, fiscal_year: 2025, item: "1", quote: "The dollar amount of backlog believed to be firm was approximately $51.2 billion at December 31, 2025"}
+
+- id: cmp-nvda-amd-datacenter
+  type: comparison
+  question: Compare NVIDIA's and AMD's data center revenue in their most recent fiscal years.
+  answer: NVIDIA $193,737 million (FY2026) vs. AMD $16,635 million (2025), more than 11x.
+  evidence:
+    - {ticker: NVDA, fiscal_year: 2026, quote: "| Data Center | $193,737 | $115,186 | $47,525 |"}
+    - {ticker: AMD, fiscal_year: 2025, quote: "| Data Center | $16,635 | $12,579 |"}
+
+- id: cmp-bac-vz-employees
+  type: comparison
+  question: Did Bank of America or Verizon employ more people at the end of 2025?
+  answer: Bank of America, about 213,000 vs. Verizon's about 89,900 full-time equivalents.
+  evidence:
+    - {ticker: BAC, fiscal_year: 2025, item: "1", quote: "At both December 31, 2025 and 2024, the Corporation employed approximately 213,000 employees"}
+    - {ticker: VZ, fiscal_year: 2025, item: "1", quote: "Verizon has approximately 89,900 employees on a full-time equivalent basis as of December 31, 2025"}
+
+- id: cmp-ko-pg-workforce-trend
+  type: comparison
+  question: Are Coca-Cola and Procter & Gamble growing or shrinking their workforces, according to their latest 10-Ks?
+  answer: Both shrinking - Coca-Cola to about 65,900 from 69,700; P&G to about 104,000, down 4% due to restructuring.
+  evidence:
+    - {ticker: KO, fiscal_year: 2025, item: "1", quote: "our Company had approximately 65,900 and 69,700 employees, respectively"}
+    - {ticker: PG, fiscal_year: 2026, item: "1", quote: "the Company had approximately 104,000 employees, a decrease of 4% versus the prior year due to the ongoing restructuring program"}
+
+- id: cmp-amzn-ups-workforce
+  type: comparison
+  question: Which has the bigger workforce, Amazon or UPS?
+  answer: Amazon, with about 1,576,000 employees vs. about 460,000 at UPS.
+  evidence:
+    - {ticker: AMZN, fiscal_year: 2025, item: "1", quote: "we employed approximately 1,576,000 full-time and part-time employees"}
+    - {ticker: UPS, fiscal_year: 2025, item: "1", quote: "We have approximately 460,000 employees (excluding temporary seasonal employees)"}
+
+# ---------------------------------------------------------------- unanswerable
+- {id: na-ford-revenue, type: unanswerable, question: "What was Ford Motor Company's total revenue in 2025?", answer: "Not in the corpus: Ford is not one of the 50 companies.", notes: company outside corpus}
+- {id: na-aapl-2019-sales, type: unanswerable, question: "What were Apple's net sales in fiscal 2019?", answer: "Not in the corpus: the filings cover fiscal 2022 onward.", notes: year outside corpus}
+- {id: na-nvda-fy2028-guidance, type: unanswerable, question: "What revenue does NVIDIA forecast for fiscal 2028?", answer: "10-Ks do not give multi-year revenue forecasts.", notes: forward-looking}
+- {id: na-tsla-cybertruck-deliveries, type: unanswerable, question: "How many Cybertrucks did Tesla deliver in 2025?", answer: "Tesla reports total consumer vehicle deliveries, not a per-model breakdown.", notes: plausible but not disclosed}
+- {id: na-nflx-paid-members-2025, type: unanswerable, question: "How many paid memberships did Netflix have at the end of 2025?", answer: "Not disclosed in the 2025 10-K.", notes: metric discontinued}
+- {id: na-rivian-cash, type: unanswerable, question: "How much cash did Rivian hold at the end of 2025?", answer: "Not in the corpus.", notes: company outside corpus}
+- {id: na-dis-park-attendance, type: unanswerable, question: "What theme park attendance target has Disney set for 2030?", answer: "Not disclosed.", notes: plausible but not disclosed}
+- {id: na-samsung-semis, type: unanswerable, question: "What was Samsung's semiconductor revenue in 2025?", answer: "Not in the corpus.", notes: company outside corpus}
+- {id: na-msft-buys-crm, type: unanswerable, question: "How much did Microsoft pay to acquire Salesforce?", answer: "False premise: Microsoft did not acquire Salesforce.", notes: false premise}
+- {id: na-amzn-prime-video-brazil, type: unanswerable, question: "How much revenue did Prime Video generate in Brazil in 2025?", answer: "Not disclosed at that granularity.", notes: too granular}
+- {id: na-cost-japan-renewal, type: unanswerable, question: "What was Costco's membership renewal rate in Japan in fiscal 2026?", answer: "Only U.S./Canada and worldwide renewal rates are disclosed.", notes: near-miss of an answerable fact}
+- {id: na-jpm-ceo-pay-2026, type: unanswerable, question: "What was Jamie Dimon's total compensation for 2026?", answer: "Not in the corpus: executive pay is in the proxy statement, and 2026 10-Ks for JPM are not filed yet.", notes: wrong document type}

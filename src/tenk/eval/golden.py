@@ -63,8 +63,11 @@ def load_golden(path: Path) -> list[GoldenQuestion]:
 
 
 def tokens(text: str) -> list[str]:
-    # Strip thousands separators so "1,234" in a table matches "1,234" in a quote either way.
-    return _TOKEN_RE.findall(text.lower().replace(",", ""))
+    # Strip thousands separators so "1,234" in a table matches "1,234" in a quote either way,
+    # and sentence-final periods so a quote that stops mid-sentence still matches ("14.6"
+    # keeps its decimal point).
+    toks = (t.strip(".") for t in _TOKEN_RE.findall(text.lower().replace(",", "")))
+    return [t for t in toks if t]
 
 
 def _ngrams(toks: list[str], n: int) -> set[tuple[str, ...]]:

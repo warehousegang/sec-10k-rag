@@ -19,7 +19,10 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://rag:rag@localhost:5432/rag"
     data_dir: Path = Path("data")
 
-    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    # Arctic-embed-xs: 384-d, 512-token window, close to bge-small-en-v1.5 on MTEB retrieval
+    # but 2.2x faster on CPU (measured on 10-K chunks), which matters for indexing ~110K
+    # chunks per chunker on a small box and for query latency on the demo server.
+    embedding_model: str = "snowflake/snowflake-arctic-embed-xs"
     embedding_dim: int = 384
 
 

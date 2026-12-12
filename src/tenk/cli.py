@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from pathlib import Path
 
 import typer
@@ -71,19 +72,64 @@ def run_evaluation(
     golden: Path = typer.Option(Path("eval/golden.yaml")),
     chunker: list[str] = typer.Option(DEFAULT_CHUNKERS),
     out: Path = typer.Option(Path("eval/results")),
+    readme: Path | None = typer.Option(None, help="Also update this file's results tables."),
 ) -> None:
     """Score retrievers on the golden set; writes eval/results/*.json and a Markdown table."""
     from tenk.db import connect
     from tenk.eval.golden import load_golden
-    from tenk.eval.run import markdown_table, run_eval
+    from tenk.eval.run import markdown_by_type, markdown_table, run_eval
     from tenk.retrieval.dense import DenseRetriever
 
     questions = load_golden(golden)
     with connect() as conn:
         summaries = [run_eval(DenseRetriever(conn, c), questions, out) for c in chunker]
-    table = markdown_table(summaries)
-    (out / "retrieval.md").write_text(table + "\n")
-    typer.echo(table)
+    overall, by_type = markdown_table(summaries), markdown_by_type(summaries)
+    (out / "retrieval.md").write_text(f"{overall}\n\n{by_type}\n")
+    typer.echo(f"{overall}\n\n{by_type}")
+    if readme:
+        text = readme.read_text()
+        for name, table in (("overall", overall), ("by-type", by_type)):
+            text = re.sub(
+                rf"(<!-- results:{name} -->\n).*?(\n<!-- /results:{name} -->)",
+                lambda m, t=table: m[1] + t + m[2],
+                text,
+                flags=re.S,
+            )
+        readme.write_text(text)
+
+
+@app.command("check-golden")
+def check_golden(golden: Path = typer.Option(Path("eval/golden.yaml"))) -> None:
+    """Verify every evidence quote can be found in its filing (catches typos and wrong years)."""
+    from tenk.eval.golden import load_golden, quote_coverage
+    from tenk.ingest.parse import parse_10k
+    from tenk.ingest.pipeline import local_filings
+
+    by_filing = {}
+    for path in local_filings():
+        meta = json.loads((path.parent / "filing.json").read_text())
+        by_filing[(meta["ticker"], meta["fiscal_year"])] = (path, meta)
+
+    texts: dict[tuple[str, int], str] = {}
+    problems = 0
+    for q in load_golden(golden):
+        for ev in q.evidence:
+            key = (ev.ticker, ev.fiscal_year)
+            if key not in by_filing:
+                typer.echo(f"{q.id}: no filing for {key}")
+                problems += 1
+                continue
+            if key not in texts:
+                path, meta = by_filing[key]
+                exhibits = [(path.parent / n).read_bytes() for n in meta.get("exhibits", [])]
+                parsed = parse_10k(path.read_bytes(), exhibits)
+                texts[key] = "\n".join(b.text for b in parsed.blocks)
+            coverage = quote_coverage(ev.quote, texts[key])
+            if coverage < 1.0:
+                typer.echo(f"{q.id}: quote only {coverage:.0%} found in {key}")
+                problems += 1
+    typer.echo(f"{problems} problem(s)")
+    raise typer.Exit(1 if problems else 0)
 
 
 @app.command()

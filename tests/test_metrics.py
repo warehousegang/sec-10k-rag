@@ -31,3 +31,11 @@ def test_quote_matching_is_robust_to_formatting():
     ev = Evidence("ACME", 2025, "net sales increased 12% to $4.2 billion in fiscal 2025")
     assert matches(ev, "ACME", 2025, passage)
     assert not matches(ev, "ACME", 2024, passage)
+
+
+def test_quote_matching_ignores_sentence_final_periods():
+    from tenk.eval.golden import quote_coverage
+
+    passage = "As of 2025, we employed approximately 1,576,000 employees. We also use contractors."
+    assert quote_coverage("we employed approximately 1,576,000 employees", passage) == 1.0
+    assert quote_coverage("ratio was 14.6%", "the ratio was 14.6% at year end") == 1.0

@@ -12,7 +12,7 @@ Two chunkers, so their effect on retrieval can be measured rather than asserted:
   (company, fiscal year, Item, sub-heading) that is embedded with it but not shown as the
   passage text.
 
-Word counts stand in for tokens: BGE's tokenizer averages ~1.3 tokens per English word, so
+Word counts stand in for tokens: BERT-style tokenizers average ~1.3 tokens per English word, so
 a 300-word budget stays under its 512-token window with the header included.
 """
 

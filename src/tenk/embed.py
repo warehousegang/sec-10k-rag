@@ -9,8 +9,8 @@ from fastembed import TextEmbedding
 
 from tenk.config import get_settings
 
-# BGE models are trained with this instruction on the query side only.
-BGE_QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
+# BGE and Arctic-embed models are trained with this instruction on the query side only.
+QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 
 
 @lru_cache
@@ -35,4 +35,4 @@ def embed_passages(texts: list[str], batch_size: int = 32) -> np.ndarray:
 
 
 def embed_query(text: str) -> np.ndarray:
-    return np.array(next(iter(_model().embed([BGE_QUERY_PREFIX + text]))), dtype=np.float32)
+    return np.array(next(iter(_model().embed([QUERY_PREFIX + text]))), dtype=np.float32)

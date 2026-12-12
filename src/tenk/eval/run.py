@@ -41,6 +41,16 @@ def evaluate_question(retriever: Retriever, q: GoldenQuestion, k_max: int) -> Qu
         metrics[f"recall@{k}"] = recall_at_k(relevance, n, k)
         metrics[f"hit@{k}"] = hit_at_k(relevance, k)
         metrics[f"ndcg@{k}"] = ndcg_at_k(relevance, n, k)
+    # Diagnostics: is the retriever in the right company, and in the right year's filing?
+    # With three near-identical annual reports per company, these two separate cleanly.
+    companies = {ev.ticker for ev in q.evidence}
+    filings = {(ev.ticker, ev.fiscal_year) for ev in q.evidence}
+    top = hits[:10]
+    if top:
+        metrics["company_precision@10"] = sum(h.ticker in companies for h in top) / len(top)
+        metrics["filing_precision@10"] = sum(
+            (h.ticker, h.fiscal_year) in filings for h in top
+        ) / len(top)
     retrieved = [
         {"rank": r + 1, "chunk_id": h.chunk_id, "score": round(h.score, 4), "ticker": h.ticker,
          "fiscal_year": h.fiscal_year, "item": h.item, "page": h.page_start,
@@ -84,12 +94,32 @@ def run_eval(retriever: Retriever, questions: list[GoldenQuestion], out_dir: Pat
     return summary
 
 
+COLUMN_LABELS = {
+    "company_precision@10": "right company in top 10",
+    "filing_precision@10": "right filing in top 10",
+}
+
+
 def markdown_table(summaries: list[dict]) -> str:
-    cols = ["recall@5", "recall@10", "recall@20", "mrr", "ndcg@10", "hit@1"]
-    lines = ["| Retriever | " + " | ".join(cols) + " | p50 ms |",
+    cols = ["recall@5", "recall@10", "recall@20", "mrr", "ndcg@10", "hit@1",
+            "company_precision@10", "filing_precision@10"]  # fmt: skip
+    labels = [COLUMN_LABELS.get(c, c) for c in cols]
+    lines = ["| Retriever | " + " | ".join(labels) + " | p50 ms |",
              "|---|" + "---:|" * (len(cols) + 1)]  # fmt: skip
     for s in summaries:
         o = s["overall"]
         lines.append(f"| {s['retriever']} | " + " | ".join(f"{o[c]:.3f}" for c in cols)
                      + f" | {s['latency_ms']['p50']:.0f} |")  # fmt: skip
+    return "\n".join(lines)
+
+
+def markdown_by_type(summaries: list[dict], metric: str = "recall@10") -> str:
+    """One row per retriever, one column per question type, for a single metric."""
+    types = sorted({t for s in summaries for t in s["by_type"]})
+    counts = {t: summaries[0]["by_type"][t]["n"] for t in types}
+    header = " | ".join(f"{t} (n={counts[t]})" for t in types)
+    lines = [f"| {metric} | {header} |", "|---|" + "---:|" * len(types)]
+    for s in summaries:
+        cells = " | ".join(f"{s['by_type'][t][metric]:.3f}" for t in types)
+        lines.append(f"| {s['retriever']} | {cells} |")
     return "\n".join(lines)
