@@ -1,5 +1,0 @@
-warning: The `UV_NATIVE_TLS` environment variable is deprecated and will be removed in a future release. Use `UV_SYSTEM_CERTS` instead.
-2026-12-12 02:04:48,458 INFO tenk.ingest.pipeline: AAPL FY2025 [structured] 209 chunks
-2026-12-12 02:05:03,219 INFO tenk.ingest.pipeline: AAPL FY2026 [fixed] 149 chunks
-2026-12-12 02:05:29,264 INFO tenk.ingest.pipeline: AAPL FY2026 [structured] 239 chunks
-2026-12-12 02:05:59,666 INFO tenk.ingest.pipeline: ABBV FY2023 [fixed] 265 chunks
