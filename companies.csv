@@ -1,4 +1,4 @@
-ticker,sector
+ticker,sector,cik
 AAPL,Technology
 MSFT,Technology
 NVDA,Technology
@@ -45,7 +45,7 @@ HON,Industrials
 UPS,Industrials
 LMT,Industrials
 DE,Industrials
-XOM,Energy
+XOM,Energy,34088
 CVX,Energy
 T,Communication
 VZ,Communication

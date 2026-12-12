@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 
 from lxml import html as lxml_html
 
-PARSER_VERSION = "1"
+PARSER_VERSION = "2"
 
 BLOCK_TAGS = {
     "p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "center", "pre",
@@ -69,6 +69,7 @@ ITEM_TITLES = {
     "14": "Principal Accountant Fees and Services",
     "15": "Exhibits and Financial Statement Schedules",
     "16": "Form 10-K Summary",
+    "EX-13": "Exhibit 13: Annual Report to Shareholders (incorporated by reference)",
 }
 
 
@@ -159,18 +160,23 @@ def table_to_markdown(table) -> tuple[str, int]:
 
 
 class _Walker:
-    def __init__(self):
+    def __init__(self, first_page: int = 1):
         self.blocks: list[Block] = []
-        self.page = 1
+        self.page = first_page
+        self._page_has_content = False
 
     def _break(self, el) -> None:
-        if el.tag == "hr" or PAGE_BREAK_RE.search(_style(el)):
+        # Filings often mark one page break twice (an <hr> plus a page-break style on the
+        # div around it), so a break only counts once something has been printed on the page.
+        if (el.tag == "hr" or PAGE_BREAK_RE.search(_style(el))) and self._page_has_content:
             self.page += 1
+            self._page_has_content = False
 
     def _emit_text(self, el, text: str) -> None:
         text = clean(text)
         if text:
             self.blocks.append(Block("text", text, self.page, bold=_is_bold(el)))
+            self._page_has_content = True
 
     def walk(self, el) -> None:
         if not isinstance(el.tag, str) or el.tag in SKIP_TAGS:
@@ -211,8 +217,10 @@ class _Walker:
             text = clean(" ".join(c for c in md.replace("|", " ").split()))
             if text:
                 self.blocks.append(Block("text", text, self.page, bold=_is_bold(table)))
+                self._page_has_content = True
             return
         self.blocks.append(Block("table", md, self.page))
+        self._page_has_content = True
 
 
 def _item_candidate(block: Block) -> tuple[str, str] | None:
@@ -231,8 +239,50 @@ def _item_candidate(block: Block) -> tuple[str, str] | None:
     return code, title or ITEM_TITLES[code]
 
 
+def _norm_title(text: str) -> str:
+    text = text.lower().replace("’", "'").replace("&", " and ")
+    return " ".join(re.findall(r"[a-z0-9']+", text))
+
+
+# Some filers (Morgan Stanley, McDonald's, Honeywell) drop the "Item N." labels and use the
+# section titles alone, sometimes in their own order. These are matched when too few
+# labelled Items are found.
+TITLE_ALIASES = {
+    "1": ["business", "description of the business"],
+    "1A": ["risk factors"],
+    "1B": ["unresolved staff comments"],
+    "1C": ["cybersecurity"],
+    "2": ["properties"],
+    "3": ["legal proceedings"],
+    "5": ["market for registrant's common equity", "market for the registrant's common equity"],
+    "7": ["management's discussion and analysis"],
+    "7A": ["quantitative and qualitative disclosures about market risk"],
+    "8": ["financial statements and supplementary data", "consolidated financial statements",
+          "financial statements"],
+    "9A": ["controls and procedures"],
+    "16": ["form 10-k summary"],
+}  # fmt: skip
+
+
+def _title_candidate(block: Block) -> tuple[str, str] | None:
+    if block.kind != "text" or len(block.text) > 120 or not (block.bold or block.text.isupper()):
+        return None
+    t = _norm_title(block.text)
+    for code, aliases in TITLE_ALIASES.items():
+        for alias in aliases:
+            # "Management's Discussion and Analysis of Financial Condition ..." matches by
+            # prefix; one-word titles ("Business", "Properties") must match exactly.
+            if t == alias or (len(alias.split()) >= 3 and t.startswith(alias)):
+                return code, ITEM_TITLES[code]
+    return None
+
+
 def _assign_items(blocks: list[Block]) -> dict[str, str]:
     candidates = [(i, c) for i, b in enumerate(blocks) if (c := _item_candidate(b))]
+    in_order = True
+    if len({code for _, (code, _) in candidates}) < 2:
+        candidates = [(i, c) for i, b in enumerate(blocks) if (c := _title_candidate(b))]
+        in_order = False
     # Text that follows each candidate before the next candidate.
     best: dict[str, tuple[int, int, str]] = {}
     for n, (i, (code, title)) in enumerate(candidates):
@@ -246,7 +296,7 @@ def _assign_items(blocks: list[Block]) -> dict[str, str]:
     order = list(ITEM_TITLES)
     kept: list[tuple[int, str]] = []
     for i, code in starts:
-        if kept and order.index(code) < order.index(kept[-1][1]):
+        if in_order and kept and order.index(code) < order.index(kept[-1][1]):
             continue
         kept.append((i, code))
 
@@ -265,21 +315,92 @@ def _assign_items(blocks: list[Block]) -> dict[str, str]:
     return {code: best[code][2] for _, code in kept}
 
 
-def parse_10k(raw_html: bytes) -> ParsedFiling:
+EXHIBIT_13 = "EX-13"
+
+
+def _walk(raw_html: bytes, first_page: int) -> _Walker:
     doc = lxml_html.fromstring(raw_html)
     body = doc.find(".//body")
-    walker = _Walker()
+    walker = _Walker(first_page)
     walker.walk(body if body is not None else doc)
-    blocks = [b for b in walker.blocks if not _is_page_furniture(b)]
+    return walker
+
+
+def parse_10k(raw_html: bytes, exhibits: list[bytes] | tuple[bytes, ...] = ()) -> ParsedFiling:
+    """Parse a 10-K's primary document, plus any Exhibit 13 it incorporates by reference.
+
+    Exhibit pages continue the primary document's numbering, and exhibit blocks are filed
+    under the pseudo-item "EX-13" (the annual report has no Item headings of its own).
+    """
+    walker = _walk(raw_html, 1)
+    blocks = _drop_page_furniture(walker.blocks)
     items = _assign_items(blocks)
-    return ParsedFiling(blocks=blocks, n_pages=walker.page, items=items)
+    n_pages = walker.page
+    for raw in exhibits:
+        ex = _walk(raw, n_pages + 1)
+        ex_blocks = _drop_page_furniture(ex.blocks)
+        heading = ""
+        for b in ex_blocks:
+            b.item = EXHIBIT_13
+            if b.kind == "text" and b.bold and len(b.text) < 160 and not b.text[-1:].isdigit():
+                heading = b.text
+            b.heading = heading
+        blocks.extend(ex_blocks)
+        items[EXHIBIT_13] = ITEM_TITLES[EXHIBIT_13]
+        n_pages = ex.page
+    return ParsedFiling(blocks=blocks, n_pages=n_pages, items=items)
 
 
 PAGE_NUMBER_RE = re.compile(r"^(page\s*)?[-–]?\s*([0-9]{1,3}|[ivxlc]{1,6})\s*[-–]?$", re.I)
 TOC_LINK_RE = re.compile(r"^(table of contents|index)$", re.I)
+TOC_PREFIX_RE = re.compile(r"^table of contents\s+", re.I)
+DIGITS_RE = re.compile(r"\d+")
+RUNNING_MIN_PAGES = 5
 
 
-def _is_page_furniture(block: Block) -> bool:
-    """Printed page numbers and 'Table of Contents' back-links repeat on every page."""
-    t = block.text
-    return block.kind == "text" and (bool(PAGE_NUMBER_RE.match(t)) or bool(TOC_LINK_RE.match(t)))
+def _drop_page_furniture(blocks: list[Block]) -> list[Block]:
+    """Remove text that is printed on every page rather than written once.
+
+    * bare page numbers and "Table of Contents" back-links;
+    * running footers whose number changes page to page ("2025 FORM 10-K 23", "MD&A 18"):
+      short first/last-on-page lines that differ only in their digits across many pages;
+    * running headers ("TABLE OF CONTENTS RISK FACTORS"): the same short first/last line on
+      many pages, kept only where it first appears, since that is the real heading.
+    """
+    for b in blocks:
+        if b.kind == "text":
+            b.text = TOC_PREFIX_RE.sub("", b.text)
+    blocks = [
+        b for b in blocks
+        if not (b.kind == "text" and (PAGE_NUMBER_RE.match(b.text) or TOC_LINK_RE.match(b.text)))
+    ]  # fmt: skip
+
+    edge: set[int] = set()  # first and last block on each page
+    for i, b in enumerate(blocks):
+        if i == 0 or blocks[i - 1].page != b.page:
+            edge.add(i)
+        if i == len(blocks) - 1 or blocks[i + 1].page != b.page:
+            edge.add(i)
+    pages_by_text: dict[str, set[int]] = {}
+    texts_by_pattern: dict[str, set[str]] = {}
+    for i in edge:
+        b = blocks[i]
+        if b.kind == "text" and len(b.text) <= 80:
+            pages_by_text.setdefault(b.text, set()).add(b.page)
+            texts_by_pattern.setdefault(DIGITS_RE.sub("#", b.text), set()).add(b.text)
+
+    numbered_footers = {
+        text for texts in texts_by_pattern.values()
+        if len(texts) >= RUNNING_MIN_PAGES for text in texts
+    }  # fmt: skip
+    running = {t for t, pages in pages_by_text.items() if len(pages) >= RUNNING_MIN_PAGES}
+    out, seen = [], set()
+    for i, b in enumerate(blocks):
+        if i in edge and b.text in numbered_footers:
+            continue
+        if i in edge and b.text in running:
+            if b.text in seen:
+                continue
+            seen.add(b.text)
+        out.append(b)
+    return out

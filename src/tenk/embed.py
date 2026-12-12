@@ -18,8 +18,20 @@ def _model() -> TextEmbedding:
     return TextEmbedding(get_settings().embedding_model)
 
 
-def embed_passages(texts: list[str], batch_size: int = 64) -> np.ndarray:
-    return np.array(list(_model().embed(texts, batch_size=batch_size)), dtype=np.float32)
+def embed_passages(texts: list[str], batch_size: int = 32) -> np.ndarray:
+    """Embed passages, batching similar lengths together.
+
+    Each batch is padded to its longest member, and on CPU the transformer's cost grows with
+    padded length, so sorting by length first makes indexing markedly faster.
+    """
+    if not texts:
+        return np.zeros((0, get_settings().embedding_dim), dtype=np.float32)
+    order = sorted(range(len(texts)), key=lambda i: len(texts[i]))
+    vectors = list(_model().embed([texts[i] for i in order], batch_size=batch_size))
+    out = np.empty((len(texts), len(vectors[0])), dtype=np.float32)
+    for dst, vec in zip(order, vectors, strict=True):
+        out[dst] = vec
+    return out
 
 
 def embed_query(text: str) -> np.ndarray:

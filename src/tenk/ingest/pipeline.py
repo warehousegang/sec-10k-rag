@@ -11,7 +11,7 @@ import csv
 import hashlib
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import psycopg
@@ -20,30 +20,55 @@ from tenk.config import get_settings
 from tenk.db import ensure_partition
 from tenk.embed import embed_passages
 from tenk.ingest.chunk import CHUNKERS, DocContext, dedupe
-from tenk.ingest.edgar import EdgarClient
+from tenk.ingest.edgar import EdgarClient, fiscal_year_offsets
 from tenk.ingest.parse import PARSER_VERSION, parse_10k
 
 log = logging.getLogger(__name__)
 
 
-def read_companies(path: Path) -> list[str]:
+@dataclass(frozen=True)
+class Company:
+    ticker: str
+    cik: int | None = None  # overrides EDGAR's ticker map when set
+
+
+def read_companies(path: Path) -> list[Company]:
+    """companies.csv: ticker, sector and an optional cik column.
+
+    The cik override exists because tickers move: after Exxon Mobil's 2026 holding-company
+    reorganization, EDGAR maps XOM to the new holding company, which has no 10-Ks yet,
+    while the annual reports so far were filed by Exxon Mobil Corp (CIK 34088).
+    """
     with path.open() as f:
-        return [row["ticker"].strip().upper() for row in csv.DictReader(f)]
+        return [
+            Company(row["ticker"].strip().upper(), int(row["cik"]) if row.get("cik") else None)
+            for row in csv.DictReader(f)
+        ]
 
 
-def download_all(tickers: list[str], years: int) -> list[Path]:
+def download_all(companies: list[Company], years: int) -> list[Path]:
     client = EdgarClient()
     ticker_map = client.ticker_map()
     paths = []
-    for ticker in tickers:
-        if ticker not in ticker_map:
-            log.warning("ticker %s not found on EDGAR, skipping", ticker)
+    for company in companies:
+        if company.ticker not in ticker_map and company.cik is None:
+            log.warning("ticker %s not found on EDGAR, skipping", company.ticker)
             continue
-        cik, name = ticker_map[ticker]
-        for filing in client.annual_reports(ticker, cik, name, limit=years):
-            path = client.download(filing)
-            log.info("%s FY%s %s", ticker, filing.fiscal_year, filing.accession)
+        cik, name = ticker_map.get(company.ticker, (company.cik, company.ticker))
+        cik = company.cik or cik
+        downloaded = [
+            client.download(f)
+            for f in client.annual_reports(company.ticker, cik, name, limit=years)
+        ]
+        offset = fiscal_year_offsets([f for _, f in downloaded])
+        for path, filing in downloaded:
+            filing = replace(filing, fiscal_year_offset=offset)
+            client.write_metadata(filing)
+            log.info("%s FY%s %s exhibits=%d", company.ticker, filing.fiscal_year,
+                     filing.accession, len(filing.exhibits))  # fmt: skip
             paths.append(path)
+    if not paths:
+        log.warning("no filings downloaded")
     return paths
 
 
@@ -90,8 +115,9 @@ def index_filings(conn: psycopg.Connection, paths: list[Path], chunkers: list[st
 
     for path in paths:
         raw = path.read_bytes()
-        sha = hashlib.sha256(raw).hexdigest()
         meta = json.loads((path.parent / "filing.json").read_text())
+        exhibits = [(path.parent / name).read_bytes() for name in meta.get("exhibits", [])]
+        sha = hashlib.sha256(b"".join([raw, *exhibits])).hexdigest()
 
         existing = conn.execute(
             """SELECT s.chunker, s.config_hash FROM index_state s
@@ -104,7 +130,7 @@ def index_filings(conn: psycopg.Connection, paths: list[Path], chunkers: list[st
             stats.skipped += 1
             continue
 
-        parsed = parse_10k(raw)
+        parsed = parse_10k(raw, exhibits)
         doc_id = _upsert_document(conn, meta, parsed.n_pages, sha)
         ctx = DocContext(meta["company"], meta["ticker"], meta["fiscal_year"])
 
