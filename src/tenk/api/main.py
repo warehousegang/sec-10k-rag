@@ -4,10 +4,12 @@
     GET /api/ask      a streamed answer with its retrieval trace (server-sent events)
     GET /api/answer   the same answer as one JSON object
     GET /api/search   retrieval only, with the per-stage trace
+    GET /api/stats    today's spend against the budget, question count, latency percentiles
     /                 the demo UI (web/dist), when it has been built
 
 Every answered question logs one JSON line: variant, latency per stage, LLM cost and
-whether the response came from cache.
+whether the response came from cache. Questions are rate limited per client, capped in
+number in flight, and refused (except cached ones) once the daily API budget is spent.
 """
 
 from __future__ import annotations
@@ -17,12 +19,12 @@ import json
 import logging
 import threading
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pgvector.psycopg import register_vector
@@ -30,8 +32,9 @@ from psycopg_pool import ConnectionPool
 
 from tenk.answer import DEFAULT_MIN_RERANK, Answer, Answerer
 from tenk.config import get_settings
+from tenk.guard import BudgetExceeded, Gate, Ledger, RateLimiter, today
 from tenk.ingest.chunk import CHUNKERS
-from tenk.llm import ANSWER_MODEL
+from tenk.llm import ANSWER_MODEL, get_llm
 from tenk.retrieval.base import Hit
 from tenk.retrieval.pipeline import (
     DEFAULT_VARIANT,
@@ -90,14 +93,25 @@ EXAMPLES = [
     "What was Ford Motor Company's total revenue in 2025?",
 ]
 
+BUSY = "The demo is answering other questions right now. Try again in a few seconds."
+OVER_BUDGET = ("The demo has used today's API budget, so it can only answer questions it has "
+               "answered before, such as the examples. It resets at midnight UTC.")  # fmt: skip
+
+settings = get_settings()
 pool: ConnectionPool | None = None
+ledger: Ledger | None = None
+limiter = RateLimiter({60: settings.rate_limit_per_minute, 86400: settings.rate_limit_per_day})
+gate = Gate(settings.max_concurrent_questions)
+recent: deque[dict] = deque(maxlen=2000)  # recent log records, for /api/stats
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global pool
-    pool = ConnectionPool(get_settings().database_url, min_size=1, max_size=4,
+    global pool, ledger
+    pool = ConnectionPool(settings.database_url, min_size=1, max_size=4,
                           configure=register_vector)  # fmt: skip
+    ledger = Ledger(settings.data_dir / "spend.sqlite", settings.daily_budget_usd)
+    get_llm().ledger = ledger
     yield
     pool.close()
 
@@ -145,6 +159,24 @@ def _retrieve(q: str, variant: str, k: int) -> tuple[list[Hit], Trace, bool]:
     return hits[:k], pipeline.last_trace, False
 
 
+def client_ip(request: Request) -> str:
+    header = settings.client_ip_header
+    value = request.headers.get(header, "") if header else ""
+    if header.lower() == "x-forwarded-for":
+        value = value.split(",")[-1]
+    return value.strip() or (request.client.host if request.client else "unknown")
+
+
+def _rate_limit(request: Request) -> None:
+    if wait := limiter.hit(client_ip(request)):
+        minutes = max(1, round(wait / 60))
+        raise HTTPException(
+            429,
+            f"You've hit the demo's question limit. Try again in about {minutes} min.",
+            headers={"Retry-After": str(int(wait) + 1)},
+        )
+
+
 def _check_variant(variant: str) -> None:
     if variant not in VARIANTS:
         raise HTTPException(400, f"variant must be one of {list(VARIANTS)}")
@@ -179,8 +211,31 @@ def config() -> dict:
     }
 
 
+@app.get("/api/stats")
+def stats() -> dict:
+    """Spend against today's budget and latency over recent questions (since last restart)."""
+    spent, calls = ledger.spent() if ledger else (0.0, 0)
+    todays = [r for r in recent if r["day"] == today()]
+    lat = sorted(r["latency_ms"] for r in todays if not r["llm_cached"])
+
+    def pct(p: float) -> int | None:
+        return lat[min(len(lat) - 1, int(p * len(lat)))] if lat else None
+
+    return {
+        "day": today(),
+        "spent_usd": round(spent, 4),
+        "paid_calls": calls,
+        "daily_budget_usd": settings.daily_budget_usd,
+        "questions": len(todays),
+        "served_from_cache": sum(r["llm_cached"] for r in todays),
+        "abstained": sum(r["abstained"] for r in todays),
+        "latency_ms_uncached": {"p50": pct(0.5), "p95": pct(0.95), "n": len(lat)},
+    }
+
+
 @app.get("/api/search")
 def search(
+    request: Request,
     q: str = Query(min_length=3, max_length=500),
     k: int = Query(10, ge=1, le=50),
     chunker: str = CHUNKER,
@@ -190,10 +245,16 @@ def search(
     _check_variant(variant)
     if chunker not in CHUNKERS:
         raise HTTPException(400, f"chunker must be one of {list(CHUNKERS)}")
+    _rate_limit(request)
     assert pool is not None
-    with pool.connection() as conn:
-        pipeline = RetrievalPipeline(conn, VARIANTS[variant](chunker))
-        hits = pipeline.search(q, k)
+    if not gate.try_enter():
+        raise HTTPException(503, BUSY)
+    try:
+        with pool.connection() as conn:
+            pipeline = RetrievalPipeline(conn, VARIANTS[variant](chunker))
+            hits = pipeline.search(q, k)
+    finally:
+        gate.leave()
     trace = pipeline.last_trace
     return {
         "query": q,
@@ -213,19 +274,29 @@ def _log(q: str, variant: str, answer: Answer, trace: Trace, total_ms: float) ->
               "timings_ms": {**trace.timings_ms, "generate": round(answer.latency_ms, 1)},
               "latency_ms": round(total_ms)}  # fmt: skip
     log.info(json.dumps(record))
+    recent.append({**record, "day": today()})
     return record
 
 
 @app.get("/api/answer")
 def answer(
+    request: Request,
     q: str = Query(min_length=3, max_length=500),
     variant: str = DEFAULT_VARIANT,
 ) -> dict:
     """Answer a question from the filings, with citations and the retrieval trace."""
     _check_variant(variant)
+    _rate_limit(request)
+    if not gate.try_enter():
+        raise HTTPException(503, BUSY)
     start = time.perf_counter()
-    hits, trace, _ = _retrieve(q, variant, PASSAGES)
-    result = Answerer().answer(q, hits)
+    try:
+        hits, trace, _ = _retrieve(q, variant, PASSAGES)
+        result = Answerer().answer(q, hits)
+    except BudgetExceeded as e:
+        raise HTTPException(503, OVER_BUDGET) from e
+    finally:
+        gate.leave()
     record = _log(q, variant, result, trace, (time.perf_counter() - start) * 1000)
     return {
         **result.to_dict(),
@@ -241,6 +312,10 @@ def _sse(event: str, data: object) -> str:
 
 
 def _ask_events(q: str, variant: str) -> Iterator[str]:
+    # The slot is taken inside the generator so it is released however the stream ends.
+    if not gate.try_enter():
+        yield _sse("error", {"message": BUSY})
+        return
     start = time.perf_counter()
     try:
         hits, trace, cached = _retrieve(q, variant, TRACE_DEPTH)
@@ -278,13 +353,19 @@ def _ask_events(q: str, variant: str) -> Iterator[str]:
                     "timings_ms": record["timings_ms"],
                     "latency_ms": record["latency_ms"],
                 })  # fmt: skip
+    except BudgetExceeded:
+        log.warning("over budget, refused: %s", q)
+        yield _sse("error", {"message": OVER_BUDGET})
     except Exception:
         log.exception("ask failed: %s", q)
         yield _sse("error", {"message": "Something went wrong answering this question."})
+    finally:
+        gate.leave()
 
 
 @app.get("/api/ask")
 def ask(
+    request: Request,
     q: str = Query(min_length=3, max_length=500),
     variant: str = DEFAULT_VARIANT,
 ) -> StreamingResponse:
@@ -292,6 +373,7 @@ def ask(
     scores), then `delta` text and `segment` (a finished span with its citations) as the
     answer streams, then `done` (citations, abstention, cost, latency) or `error`."""
     _check_variant(variant)
+    _rate_limit(request)
     return StreamingResponse(
         _ask_events(q, variant),
         media_type="text/event-stream",
@@ -300,5 +382,5 @@ def ask(
 
 
 # The built frontend (cd web && npm run build). Mounted last so /api routes win.
-if get_settings().web_dir.is_dir():
-    app.mount("/", StaticFiles(directory=get_settings().web_dir, html=True), name="web")
+if settings.web_dir.is_dir():
+    app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")

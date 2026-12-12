@@ -26,6 +26,19 @@ class Settings(BaseSettings):
     embedding_model: str = "snowflake/snowflake-arctic-embed-xs"
     embedding_dim: int = 384
 
+    # Public demo limits (the API server only; CLI evaluation runs are not capped).
+    daily_budget_usd: float = 2.0  # Claude spend per UTC day; cached answers stay free
+    rate_limit_per_minute: int = 5  # questions per client; 0 turns a limit off
+    rate_limit_per_day: int = 40
+    max_concurrent_questions: int = 2  # beyond this the server answers 503 instead of queueing
+    # Header carrying the client address when behind a proxy: X-Real-IP on Railway. For
+    # X-Forwarded-For the last hop is used, the one the proxy appended. Empty: socket peer.
+    # Per-client limits are for fairness; the daily budget is the hard backstop either way.
+    client_ip_header: str = ""
+
+    # Where `tenk bootstrap` fetches a prebuilt index from when the database is empty.
+    snapshot_url: str = ""
+
 
 @lru_cache
 def get_settings() -> Settings:

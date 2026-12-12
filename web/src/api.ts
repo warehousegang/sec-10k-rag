@@ -119,8 +119,9 @@ export async function* ask(q: string, variant: string, signal: AbortSignal): Asy
   const params = new URLSearchParams({ q, variant });
   const r = await fetch(`/api/ask?${params}`, { signal });
   if (!r.ok || !r.body) {
-    const detail = r.status === 429 ? "Too many questions at once. Try again in a minute." : `HTTP ${r.status}`;
-    throw new Error(detail);
+    // Rate limits (429) and a busy server (503) explain themselves in `detail`.
+    const body = await r.json().catch(() => null);
+    throw new Error(typeof body?.detail === "string" ? body.detail : `HTTP ${r.status}`);
   }
   const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";

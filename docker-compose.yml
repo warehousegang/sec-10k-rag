@@ -1,3 +1,5 @@
+# One-command local setup: cp .env.example .env (add your API key), then `make up`.
+# The first start restores the prebuilt index (about a minute), later starts are instant.
 services:
   db:
     image: pgvector/pgvector:pg16

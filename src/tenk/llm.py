@@ -24,6 +24,7 @@ from typing import Any
 import anthropic
 
 from tenk.config import get_settings
+from tenk.guard import Ledger
 
 log = logging.getLogger(__name__)
 
@@ -88,6 +89,7 @@ class LLM:
         )
         self._lock = threading.Lock()
         self._client: anthropic.Anthropic | None = None
+        self.ledger: Ledger | None = None  # the demo server attaches its daily budget here
 
     @property
     def client(self) -> anthropic.Anthropic:
@@ -112,6 +114,8 @@ class LLM:
         """Cache a fresh response (if it finished normally) and return it with its cost."""
         latency_ms = (time.perf_counter() - start) * 1000
         cost = cost_usd(model, response["usage"])
+        if self.ledger:
+            self.ledger.charge(cost)
         if response.get("stop_reason") not in {"end_turn", "stop_sequence"}:
             log.warning("%s stopped with %s", model, response.get("stop_reason"))
         else:
@@ -132,6 +136,8 @@ class LLM:
             return cached, CallStats(calls=1, cached=1, latency_ms=0.0)
         if self.offline:
             raise LookupError(f"no cached response for this {body['model']} request")
+        if self.ledger:
+            self.ledger.check()  # raises BudgetExceeded; cached responses are still served
         start = time.perf_counter()
         response = self.client.messages.create(**body).to_dict()
         return self._record(key, body["model"], response, start)
@@ -156,6 +162,8 @@ class LLM:
             return
         if self.offline:
             raise LookupError(f"no cached response for this {body['model']} request")
+        if self.ledger:
+            self.ledger.check()  # raises BudgetExceeded; cached responses are still served
         start = time.perf_counter()
         with self.client.messages.stream(**body) as stream:
             for event in stream:

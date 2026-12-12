@@ -1,4 +1,5 @@
-"""Command-line entry points: `tenk download`, `tenk index`, `tenk search`, `tenk eval`."""
+"""Command-line entry points: `tenk download`, `tenk index`, `tenk search`, `tenk eval`,
+`tenk bootstrap` (restore a prebuilt index) and more; `tenk --help` lists them."""
 
 from __future__ import annotations
 
@@ -275,6 +276,29 @@ def stats() -> None:
             "FROM chunks GROUP BY 1, 2 ORDER BY 1, 2"
         ):
             typer.echo(f"  {row[0]:<11} {row[1]:<6} chunks={row[2]:>7} avg_words={row[3]}")
+
+
+@app.command()
+def snapshot(out: Path = typer.Option(Path("snapshot")), chunker: str = "structured") -> None:
+    """Write the index (database dump, BM25, LLM cache) as files for `tenk bootstrap`."""
+    from tenk.snapshot import make_snapshot
+
+    typer.echo(json.dumps(make_snapshot(out, chunker), indent=2))
+
+
+@app.command()
+def bootstrap(
+    url: str = typer.Option("", help="Snapshot base URL (default: SNAPSHOT_URL)."),
+) -> None:
+    """Restore a prebuilt index into an empty database. A no-op when already indexed."""
+    from tenk.snapshot import bootstrap as run
+
+    url = url or get_settings().snapshot_url
+    if not url:
+        typer.echo("no snapshot URL set; skipping (index with `tenk download` + `tenk index`)")
+        return
+    restored = run(url)
+    typer.echo(f"restored: {', '.join(restored)}" if restored else "index already present")
 
 
 if __name__ == "__main__":
