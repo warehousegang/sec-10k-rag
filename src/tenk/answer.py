@@ -27,8 +27,11 @@ from tenk.retrieval.base import Hit
 
 ABSTAIN = "I don't know based on the filings in this index."
 # Reranker (ms-marco MiniLM cross-encoder) logit below which retrieval counts as weak.
-# Chosen on the dev sets only: see `tenk answer-eval --sweep-threshold`.
-DEFAULT_MIN_RERANK = -2.0
+# Chosen on the dev sets only (`tenk abstain-sweep`): the highest threshold that declines no
+# answerable dev question. Most unanswerable questions retrieve on-topic passages with high
+# scores, so this gate mainly saves the model call for off-corpus questions; the model's own
+# abstention does most of the work.
+DEFAULT_MIN_RERANK = -3.0
 
 SYSTEM = f"""\
 You answer questions about companies' SEC Form 10-K annual reports, using only the
