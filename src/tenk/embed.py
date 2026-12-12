@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import math
 from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 from fastembed import TextEmbedding
@@ -14,8 +16,23 @@ QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 
 
 @lru_cache
+def onnx_threads() -> int | None:
+    """ONNX intra-op threads: the ONNX_THREADS setting, else the cgroup CPU quota (rounded
+    up), else None (onnxruntime's default of one thread per visible core)."""
+    if configured := get_settings().onnx_threads:
+        return configured
+    try:
+        quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()[:2]
+        if quota != "max":
+            return max(1, math.ceil(int(quota) / int(period)))
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+@lru_cache
 def _model() -> TextEmbedding:
-    return TextEmbedding(get_settings().embedding_model)
+    return TextEmbedding(get_settings().embedding_model, threads=onnx_threads())
 
 
 def embed_passages(texts: list[str], batch_size: int = 32) -> np.ndarray:

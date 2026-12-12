@@ -8,7 +8,7 @@ one where every design choice had a number behind it, including the choices that
 work. This is the story of that build: question answering over the SEC 10-K filings of 50
 large US companies, three years each.
 
-[Try the demo](https://LIVE-DEMO-URL) · [Code and full results](https://github.com/warehousegang/sec-10k-rag)
+[Try the demo](https://sec-10k-rag-production.up.railway.app) · [Code and full results](https://github.com/warehousegang/sec-10k-rag)
 
 ## Why 10-Ks
 

@@ -32,6 +32,7 @@ from psycopg_pool import ConnectionPool
 
 from tenk.answer import DEFAULT_MIN_RERANK, Answer, Answerer
 from tenk.config import get_settings
+from tenk.embed import embed_query, onnx_threads
 from tenk.guard import BudgetExceeded, Gate, Ledger, RateLimiter, today
 from tenk.ingest.chunk import CHUNKERS
 from tenk.llm import ANSWER_MODEL, get_llm
@@ -42,6 +43,7 @@ from tenk.retrieval.pipeline import (
     VARIANTS,
     RetrievalPipeline,
     Trace,
+    _cross_encoder,
 )
 
 log = logging.getLogger("tenk.queries")  # one JSON line per answered question, on stderr
@@ -93,7 +95,13 @@ EXAMPLES = [
     "What was Ford Motor Company's total revenue in 2025?",
 ]
 
-BUSY = "The demo is answering other questions right now. Try again in a few seconds."
+BUSY = "The demo is busy with other questions right now. Try again in a few seconds."
+
+
+class Busy(Exception):
+    pass
+
+
 OVER_BUDGET = ("The demo has used today's API budget, so it can only answer questions it has "
                "answered before, such as the examples. It resets at midnight UTC.")  # fmt: skip
 
@@ -101,7 +109,7 @@ settings = get_settings()
 pool: ConnectionPool | None = None
 ledger: Ledger | None = None
 limiter = RateLimiter({60: settings.rate_limit_per_minute, 86400: settings.rate_limit_per_day})
-gate = Gate(settings.max_concurrent_questions)
+gate = Gate(settings.max_concurrent_questions, settings.queue_seconds)
 recent: deque[dict] = deque(maxlen=2000)  # recent log records, for /api/stats
 
 
@@ -112,6 +120,9 @@ async def lifespan(_: FastAPI):
                           configure=register_vector)  # fmt: skip
     ledger = Ledger(settings.data_dir / "spend.sqlite", settings.daily_budget_usd)
     get_llm().ledger = ledger
+    # Load both ONNX models now rather than on the first visitor's question (~4 s).
+    embed_query("warm up")
+    list(_cross_encoder(RERANKERS["minilm"]).rerank("warm up", ["warm up"]))
     yield
     pool.close()
 
@@ -152,9 +163,13 @@ def _retrieve(q: str, variant: str, k: int) -> tuple[list[Hit], Trace, bool]:
     if k <= TRACE_DEPTH and (cached := retrieval_cache.get(key)):
         return cached[0][:k], cached[1], True
     assert pool is not None
-    with pool.connection() as conn:
-        pipeline = RetrievalPipeline(conn, VARIANTS[variant](CHUNKER))
-        hits = pipeline.search(q, max(k, TRACE_DEPTH))
+    with gate.slot(Busy()):
+        # Someone asking the same question may have filled the cache while this one waited.
+        if k <= TRACE_DEPTH and (cached := retrieval_cache.get(key)):
+            return cached[0][:k], cached[1], True
+        with pool.connection() as conn:
+            pipeline = RetrievalPipeline(conn, VARIANTS[variant](CHUNKER))
+            hits = pipeline.search(q, max(k, TRACE_DEPTH))
     retrieval_cache.put(key, (hits, pipeline.last_trace))
     return hits[:k], pipeline.last_trace, False
 
@@ -230,6 +245,7 @@ def stats() -> dict:
         "served_from_cache": sum(r["llm_cached"] for r in todays),
         "abstained": sum(r["abstained"] for r in todays),
         "latency_ms_uncached": {"p50": pct(0.5), "p95": pct(0.95), "n": len(lat)},
+        "onnx_threads": onnx_threads(),
     }
 
 
@@ -247,14 +263,12 @@ def search(
         raise HTTPException(400, f"chunker must be one of {list(CHUNKERS)}")
     _rate_limit(request)
     assert pool is not None
-    if not gate.try_enter():
-        raise HTTPException(503, BUSY)
     try:
-        with pool.connection() as conn:
+        with gate.slot(Busy()), pool.connection() as conn:
             pipeline = RetrievalPipeline(conn, VARIANTS[variant](chunker))
             hits = pipeline.search(q, k)
-    finally:
-        gate.leave()
+    except Busy as e:
+        raise HTTPException(503, BUSY) from e
     trace = pipeline.last_trace
     return {
         "query": q,
@@ -287,16 +301,14 @@ def answer(
     """Answer a question from the filings, with citations and the retrieval trace."""
     _check_variant(variant)
     _rate_limit(request)
-    if not gate.try_enter():
-        raise HTTPException(503, BUSY)
     start = time.perf_counter()
     try:
         hits, trace, _ = _retrieve(q, variant, PASSAGES)
         result = Answerer().answer(q, hits)
+    except Busy as e:
+        raise HTTPException(503, BUSY) from e
     except BudgetExceeded as e:
         raise HTTPException(503, OVER_BUDGET) from e
-    finally:
-        gate.leave()
     record = _log(q, variant, result, trace, (time.perf_counter() - start) * 1000)
     return {
         **result.to_dict(),
@@ -312,10 +324,6 @@ def _sse(event: str, data: object) -> str:
 
 
 def _ask_events(q: str, variant: str) -> Iterator[str]:
-    # The slot is taken inside the generator so it is released however the stream ends.
-    if not gate.try_enter():
-        yield _sse("error", {"message": BUSY})
-        return
     start = time.perf_counter()
     try:
         hits, trace, cached = _retrieve(q, variant, TRACE_DEPTH)
@@ -353,14 +361,15 @@ def _ask_events(q: str, variant: str) -> Iterator[str]:
                     "timings_ms": record["timings_ms"],
                     "latency_ms": record["latency_ms"],
                 })  # fmt: skip
+    except Busy:
+        log.warning("busy, refused: %s", q)
+        yield _sse("error", {"message": BUSY})
     except BudgetExceeded:
         log.warning("over budget, refused: %s", q)
         yield _sse("error", {"message": OVER_BUDGET})
     except Exception:
         log.exception("ask failed: %s", q)
         yield _sse("error", {"message": "Something went wrong answering this question."})
-    finally:
-        gate.leave()
 
 
 @app.get("/api/ask")

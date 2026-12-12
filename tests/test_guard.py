@@ -1,3 +1,5 @@
+import threading
+
 import pytest
 
 from tenk.guard import BudgetExceeded, Gate, Ledger, RateLimiter
@@ -37,6 +39,19 @@ def test_gate_refuses_instead_of_queueing():
     assert not gate.try_enter()
     gate.leave()
     assert gate.try_enter()
+
+
+def test_gate_waits_for_a_slot_then_gives_up():
+    gate = Gate(1, timeout=0.05)
+    with gate.slot(RuntimeError("busy")), pytest.raises(RuntimeError, match="busy"):  # noqa: SIM117
+        with gate.slot(RuntimeError("busy")):  # the inner one must fail
+            pass
+    with gate.slot(RuntimeError("busy")):  # released after the block, even on error
+        pass
+
+    gate.try_enter()
+    threading.Timer(0.01, gate.leave).start()
+    assert gate.try_enter()  # a slot freed within the timeout is taken
 
 
 def test_ledger_blocks_once_the_daily_budget_is_spent(tmp_path):
