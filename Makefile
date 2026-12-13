@@ -1,4 +1,4 @@
-.PHONY: setup up corpus snapshot eval test lint web dev
+.PHONY: setup up corpus snapshot eval test lint fmt web web-test web-build dev
 
 setup:            ## install Python and web deps locally
 	uv sync
@@ -6,6 +6,11 @@ setup:            ## install Python and web deps locally
 
 web:              ## build the demo UI into web/dist (served by the API at /)
 	cd web && npm run build
+
+web-build: web    ## same as web (the name the swarm's agents use)
+
+web-test:         ## web unit tests (Vitest, web/src/**/*.test.ts)
+	cd web && npm test
 
 dev:              ## API on :8000 and the UI with hot reload on :5173
 	uv run uvicorn tenk.api.main:app --reload --port 8000 & cd web && npm run dev
@@ -30,3 +35,6 @@ test:
 
 lint:
 	uv run ruff check src tests && uv run ruff format --check src tests
+
+fmt:              ## fix import order and formatting
+	uv run ruff check --select I --fix src tests && uv run ruff format src tests

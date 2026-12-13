@@ -1,0 +1,162 @@
+name: Nightly
+
+# Picks up to N FAC tickets labelled agent-ready-10k and runs one headless Claude Code agent per ticket.
+# Ported from warehousegang/factory-dashboard, whose swarm picks `agent-ready`; each swarm builds only its own repo.
+# The agent job has only ANTHROPIC_API_KEY. Push, PR and the Linear comment happen in a
+# separate publish job on a fresh runner, with the factory GitHub App token and LINEAR_API_KEY.
+
+on:
+  schedule:
+    - cron: "23 7 * * *" # about 2:23 a.m. America/Detroit (EST), an hour after the dashboard swarm; off the hour, which GitHub skips less often
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  pick:
+    name: pick
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      count: ${{ steps.pick.outputs.count }}
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: factory/package-lock.json }
+      - run: npm ci
+        working-directory: factory
+      - id: pick
+        working-directory: factory
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          N: 6
+        run: npx tsx pick-tickets.ts
+      - if: steps.pick.outputs.count == '0'
+        run: echo "nothing to do" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: build ${{ matrix.ticket.identifier }}
+    needs: pick
+    if: needs.pick.outputs.count != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        ticket: ${{ fromJSON(needs.pick.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci
+        working-directory: web
+      - run: npm install -g @anthropic-ai/claude-code@2.1.346
+      - name: Run agent
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TICKET_JSON: ${{ toJSON(matrix.ticket) }}
+          OUT_DIR: ${{ runner.temp }}/out
+        run: mkdir -p "$OUT_DIR" && factory/run-agent.sh agent
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-fac-${{ matrix.ticket.number }}
+          path: |
+            ${{ runner.temp }}/out/run-log.json
+            ${{ runner.temp }}/out/changes.patch
+          retention-days: 7
+
+  publish:
+    name: publish ${{ matrix.ticket.identifier }}
+    needs: [pick, build]
+    if: always() && needs.pick.outputs.count != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        ticket: ${{ fromJSON(needs.pick.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4 # main, for the trusted script only
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: agent-fac-${{ matrix.ticket.number }}
+          path: ${{ runner.temp }}/out
+      - uses: actions/create-github-app-token@v2
+        id: app
+        with:
+          app-id: ${{ secrets.FACTORY_APP_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Push, open PR, comment on Linear
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          TICKET_JSON: ${{ toJSON(matrix.ticket) }}
+          OUT_DIR: ${{ runner.temp }}/out
+          REPO_URL: https://github.com/${{ github.repository }}.git
+        run: factory/run-agent.sh publish
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: run-log-fac-${{ matrix.ticket.number }}
+          path: ${{ runner.temp }}/out/run-log.json
+          retention-days: 30
+
+  # Keep going until the queue or the night's budget runs out (FAC-9). next reads tonight's run logs
+  # with a read-only token and decides (factory/night-spend.ts); next-dispatch only re-runs this workflow.
+  next:
+    name: next
+    needs: [pick, publish]
+    if: always() && needs.pick.result == 'success' && needs.pick.outputs.count != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { contents: read, actions: read }
+    outputs:
+      dispatch: ${{ steps.decide.outputs.dispatch }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: factory/package-lock.json }
+      - run: npm ci
+        working-directory: factory
+      - uses: actions/download-artifact@v4 # this run's logs
+        continue-on-error: true
+        with: { pattern: run-log-fac-*, path: "${{ runner.temp }}/logs" }
+      - id: decide
+        working-directory: factory
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          NIGHT_CAP_USD: ${{ vars.NIGHT_CAP_USD }} # unset: factory/night-spend.ts defaults to $5, this repo's own cap
+          LOCAL_LOGS: ${{ runner.temp }}/logs
+        run: npx tsx night-spend.ts
+
+  next-dispatch:
+    name: next-dispatch
+    needs: next
+    if: needs.next.outputs.dispatch == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: { actions: write }
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run nightly.yml --ref main -R "$GITHUB_REPOSITORY"
