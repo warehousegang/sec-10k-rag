@@ -1,0 +1,105 @@
+name: Automerge
+
+# Turns on squash auto-merge for agent PRs (branch fac-*, from this repo, not a fork) that
+# change no protected path (as factory/protected-paths.ts defines it, removed test lines included)
+# and stay within the 400-line limit. GitHub then merges only when every required check in the main
+# ruleset is green, review included. Anything else gets auto-merge turned off; protected or
+# oversized PRs also get the needs-human label. factory/protected-paths.ts makes the decision.
+# The script comes from the base branch; PR code is never checked out or run.
+# pull_request, not pull_request_target: GitHub blocks the latter on public repos by default.
+# Auto-merge is turned on with the factory GitHub App's token, not GITHUB_TOKEN (FAC-51): GitHub
+# attributes the merge to whoever enabled auto-merge, and a merge by GITHUB_TOKEN starts no
+# workflows, so linear-done and CI on main never ran. The App token is created only after the
+# decision, for the merge step alone; no step that reads PR content ever sees it.
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, labeled]
+
+permissions:
+  contents: read # the merge itself uses the App token (FAC-51)
+  pull-requests: write # the needs-human label
+  checks: read
+
+concurrency:
+  group: automerge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  automerge:
+    name: automerge
+    # Agent branches from this repo only. The script checks both again.
+    if: startsWith(github.event.pull_request.head.ref, 'fac-') && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: factory/package-lock.json }
+      - run: npm ci
+        working-directory: factory
+
+      - name: Decide
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" \
+            --jq '.[] | {filename, previous_filename, status, additions, deletions}' | jq -s .)
+          review=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=review&filter=latest" \
+            --jq '.check_runs[0] | if . == null then null else {status, conclusion} end')
+          pr=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" \
+            --json headRefName,headRepository,headRepositoryOwner,isDraft,labels)
+          jq -n --argjson pr "$pr" --argjson files "$files" --argjson review "$review" '{
+            headRef: $pr.headRefName,
+            headRepo: ($pr.headRepositoryOwner.login + "/" + $pr.headRepository.name),
+            isDraft: $pr.isDraft,
+            labels: [$pr.labels[].name],
+            review: $review,
+            files: $files
+          }' > "$RUNNER_TEMP/pr.json"
+          (cd factory && npx tsx protected-paths.ts) < "$RUNNER_TEMP/pr.json" > "$RUNNER_TEMP/decision.json"
+          jq . "$RUNNER_TEMP/decision.json" | tee -a "$GITHUB_STEP_SUMMARY"
+          action=$(jq -r .action "$RUNNER_TEMP/decision.json")
+          case "$action" in enable | disable | skip) ;; *) echo "::error::unknown action: $action"; exit 1 ;; esac
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+          echo "needs_human=$(jq -r .needsHuman "$RUNNER_TEMP/decision.json")" >> "$GITHUB_OUTPUT"
+
+      - name: Label needs-human
+        if: steps.decide.outputs.needs_human == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --add-label needs-human
+
+      # Created after the decision and used only by the next step, which runs no PR code.
+      - uses: actions/create-github-app-token@v2
+        id: app
+        if: steps.decide.outputs.action == 'enable' || steps.decide.outputs.action == 'disable'
+        with:
+          app-id: ${{ secrets.FACTORY_APP_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Turn auto-merge on or off
+        if: steps.decide.outputs.action == 'enable' || steps.decide.outputs.action == 'disable'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PR: ${{ github.event.pull_request.number }}
+          ACTION: ${{ steps.decide.outputs.action }}
+        run: |
+          case "$ACTION" in
+            enable)
+              gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --auto --squash ;;
+            disable)
+              # Fails when auto-merge was never on; that is the state we want.
+              gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --disable-auto \
+                || echo "auto-merge was not enabled" ;;
+          esac

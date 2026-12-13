@@ -1,0 +1,39 @@
+name: Linear done
+
+# Moves the Linear ticket FAC-<n> to Done when an agent PR (branch fac-<n>-…, from this repo,
+# never a fork) merges into main, and comments the PR link on the ticket. A PR closed without
+# merging changes nothing. The script comes from main; PR code is never checked out or run.
+# Credentials: LINEAR_API_KEY only. No writes to GitHub.
+# pull_request, not pull_request_target: fork PRs get no secrets and are filtered out anyway.
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  done:
+    name: linear-done
+    if: >-
+      github.event.pull_request.merged == true &&
+      startsWith(github.event.pull_request.head.ref, 'fac-') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: factory/package-lock.json }
+      - run: npm ci
+        working-directory: factory
+      - name: Move ticket to Done
+        working-directory: factory
+        env:
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+        run: npx tsx linear-done.ts

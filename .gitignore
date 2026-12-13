@@ -6,3 +6,4 @@ data/
 .pytest_cache/
 logs/
 snapshot/
+factory/node_modules/

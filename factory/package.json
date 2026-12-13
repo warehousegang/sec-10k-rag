@@ -1,0 +1,21 @@
+{
+  "name": "factory",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The nightly agent swarm for sec-10k-rag, ported from warehousegang/factory-dashboard.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "22.18.6",
+    "fast-check": "4.11.0",
+    "tsx": "4.20.5",
+    "typescript": "5.9.2",
+    "vitest": "3.2.7"
+  }
+}
