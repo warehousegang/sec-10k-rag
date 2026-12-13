@@ -77,8 +77,8 @@ describe("nightStart / sinceNightStart", () => {
 
 describe("capFrom", () => {
   it("N10. NIGHT_CAP_USD defaults to 10; an invalid value is an error, never a bigger cap", () => {
-    expect(capFrom(undefined)).toBe(10);
-    expect(capFrom("")).toBe(10);
+    expect(capFrom(undefined)).toBe(5);
+    expect(capFrom("")).toBe(5);
     expect(capFrom("7.5")).toBe(7.5);
     for (const bad of ["abc", "-1", "0", "Infinity"]) expect(() => capFrom(bad), bad).toThrow(/NIGHT_CAP_USD/);
   });

@@ -1,5 +1,5 @@
 // Decides whether Nightly runs another batch tonight (FAC-9): only while tonight's spend is under
-// NIGHT_CAP_USD (repo variable, default 10), agent-ready tickets remain, and it is night in Detroit
+// NIGHT_CAP_USD (repo variable, default 5), agent-ready-10k tickets remain, and it is night in Detroit
 // (6 p.m. to 6 a.m.). Spend = run-log costs (agent and autofix) since 6 p.m. + $0.50 per PR opened
 // for the review check, which doesn't log its cost. Used by the next job in .github/workflows/nightly.yml.
 import { execFileSync } from "node:child_process";
@@ -14,7 +14,7 @@ export type Decision = { dispatch: boolean; reason: string; spend: number; prsOp
 
 const TZ = "America/Detroit";
 const REVIEW_ESTIMATE_USD = 0.5;
-const DEFAULT_CAP_USD = 10;
+const DEFAULT_CAP_USD = 5; // this repo's own nightly cap; the dashboard swarm keeps its $10
 
 function local(d: Date) {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone: TZ, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", hourCycle: "h23" })

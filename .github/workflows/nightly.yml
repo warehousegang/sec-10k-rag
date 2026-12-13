@@ -145,7 +145,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
-          NIGHT_CAP_USD: ${{ vars.NIGHT_CAP_USD || '5' }} # this repo's own nightly cap, separate from the dashboard's
+          NIGHT_CAP_USD: ${{ vars.NIGHT_CAP_USD }} # unset: factory/night-spend.ts defaults to $5, this repo's own cap
           LOCAL_LOGS: ${{ runner.temp }}/logs
         run: npx tsx night-spend.ts
 
