@@ -103,6 +103,19 @@ def test_us_and_inc_do_not_end_sentences():
     assert out == "Apple Inc. Reported U.S. sales. Margins grew. Costs fell."
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Apple Inc. vs. Google.", "Apple Inc. versus Google."),
+        ("U.S. Q3 sales rose.", "U.S. the third quarter sales rose."),
+        ("Sales rose. Q3 was strong.", "Sales rose. The third quarter was strong."),
+        ("Q3 was strong.", "The third quarter was strong."),
+    ],
+)
+def test_replacement_capitalized_only_after_real_sentence_end(text, expected):
+    assert say(text) == expected
+
+
 def test_no_etc_and_single_capital_end_sentences():
     out = say("Did revenue fall? No. It rose. Costs fell. Margins grew.")
     assert out == "Did revenue fall? No. It rose."
