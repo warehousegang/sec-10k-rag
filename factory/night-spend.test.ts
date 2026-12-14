@@ -34,6 +34,14 @@ describe("decide (FAC-9)", () => {
     expect(decide(input({ logs }))).toMatchObject({ dispatch: false, reason: "stop: cap reached", spend: 10 });
   });
 
+  it("N3b. an autofix push starts another review, so it adds $0.50 too; it is not a new PR", () => {
+    const logs = [
+      { total_cost_usd: 1, status: "pr-opened" },
+      { total_cost_usd: 0.25, status: "fix-pushed" },
+    ];
+    expect(decide(input({ logs }))).toMatchObject({ spend: 2.25, prsOpened: 1 });
+  });
+
   it("N4. a log with no cost (failed or timed-out agent) counts as $0", () => {
     expect(decide(input({ logs: [{ total_cost_usd: null, status: "failed" }] }))).toMatchObject({ dispatch: true, spend: 0 });
   });

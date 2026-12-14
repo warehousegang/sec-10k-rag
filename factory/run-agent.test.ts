@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -64,7 +64,7 @@ beforeEach(() => {
   sh(`echo hi > README.md && git add . && git -c user.name=t -c user.email=t@t commit -qm init && git push -q origin main`, work);
 });
 
-function runPhase(phase: "agent" | "publish", mode = "ok", timeout = "20", ticket: object = TICKET) {
+function runPhase(phase: "agent" | "publish" | "fix" | "push-fix" | "needs-human", mode = "ok", timeout = "20", ticket: object = TICKET) {
   writeFileSync(join(fake, "mode"), mode);
   return spawnSync("bash", [SCRIPT, phase], {
     cwd: work,
@@ -337,5 +337,102 @@ describe("FAC-34. run-agent.sh evidence", () => {
     expect(log).not.toHaveProperty("evidence");
     expect(Object.keys(log).sort()).toEqual(["minutes", "model", "pr", "status", "ticket", "total_cost_usd", "turns"]);
     expect(log).toMatchObject({ status: "pr-opened", pr: "https://github.com/o/r/pull/99" });
+  });
+});
+
+describe("autofix: run-agent.sh fix, push-fix and needs-human", () => {
+  const BRANCH = "fac-42-add-a-readme-line";
+  const FINDINGS = "- README.md:2 [item 7 · correctness · must-fix] the line is wrong";
+  // The agent branch with one agent commit, pushed to the remote, checked out in the work tree.
+  function prBranch() {
+    sh(`git checkout -q -b ${BRANCH} && echo first >> README.md && git -c user.name=t -c user.email=t@t commit -qam "FAC-42: x" && git push -q origin ${BRANCH}`, work);
+    return sh("git rev-parse HEAD", work).stdout.trim();
+  }
+  const fixTicket = (headSha: string) => ({ ...TICKET, branch: BRANCH, headSha, pr: 7, round: 1, findings: FINDINGS });
+  const remoteLog = () => sh(`git log --format=%s ${BRANCH}`, remote).stdout.trim().split("\n");
+
+  it("FX1. the fix prompt carries the findings and the round, forbids editing test expectations, asks for EVIDENCE.md", () => {
+    runPhase("fix", "ok", "20", fixTicket(prBranch()));
+    const args = readFileSync(join(fake, "claude.args"), "utf8");
+    expect(args).toContain(FINDINGS);
+    expect(args).toContain("autofix round 1");
+    expect(args).toMatch(/Never change or\s+delete an existing test's expected value/);
+    expect(args).toContain("EVIDENCE.md");
+    const list = args.split("\n");
+    const shell = list[list.indexOf("--allowedTools") + 1].split(",").filter((t) => t.startsWith("Bash("));
+    expect(shell).toEqual(["Bash(make fmt)", "Bash(make lint)", "Bash(make test)", "Bash(make web-test)", "Bash(make web-build)"]);
+  });
+
+  it("FX2. push-fix adds one 'autofix round 1' commit to the PR branch, comments the evidence on the PR and Linear", () => {
+    const ticket = fixTicket(prBranch());
+    writeFileSync(join(fake, "evidence.md"), "1. README fixed: test_readme passes\n");
+    runPhase("fix", "evidence", "20", ticket);
+    const p = runPhase("push-fix", "evidence", "20", ticket);
+    expect(p.status).toBe(0);
+    expect(remoteLog()).toEqual(["FAC-42: autofix round 1", "FAC-42: x", "init"]);
+    expect(sh(`git show ${BRANCH}:README.md`, remote).stdout).toContain("agent line");
+    expect(sh(`git show ${BRANCH} --name-only --format=`, remote).stdout).not.toContain("EVIDENCE.md");
+    const gh = readFileSync(join(fake, "gh.args"), "utf8").split("\n");
+    expect(gh.slice(0, 2)).toEqual(["pr", "comment"]);
+    expect(gh).toContain("7");
+    const body = readFileSync(join(fake, "pr-body.md"), "utf8");
+    expect(body).toContain("**Autofix round 1**");
+    expect(body).toContain("1. README fixed: test_readme passes");
+    expect(curlCalls()).toContain("[agent] autofix round 1 pushed to PR #7");
+    expect(JSON.parse(readFileSync(join(out, "run-log.json"), "utf8"))).toMatchObject({
+      status: "fix-pushed",
+      pr: "https://github.com/o/r/pull/7",
+      total_cost_usd: 0.42,
+    });
+  });
+
+  it("FX3. the branch moved since the review: nothing is pushed and the step fails", () => {
+    const ticket = fixTicket(prBranch());
+    runPhase("fix", "ok", "20", ticket);
+    sh(`echo moved >> README.md && git -c user.name=t -c user.email=t@t commit -qam "human change" && git push -q origin ${BRANCH}`, work);
+    const p = runPhase("push-fix", "ok", "20", ticket);
+    expect(p.status).not.toBe(0);
+    expect(p.stderr).toContain("moved since the review");
+    expect(remoteLog()[0]).toBe("human change");
+    expect(curlCalls()).not.toContain("commentCreate");
+  });
+
+  it("FX4. the fixing agent made no changes or failed: no push, ticket gets needs-human", () => {
+    for (const mode of ["nochange", "error"]) {
+      const ticket = fixTicket(prBranch());
+      runPhase("fix", mode, "20", ticket);
+      runPhase("push-fix", mode, "20", ticket);
+      expect(remoteLog()).toEqual(["FAC-42: x", "init"]);
+      expect(curlCalls()).toContain("issueAddLabel");
+      expect(readFileSync(join(fake, "gh.args"), "utf8").split("\n").slice(0, 5)).toEqual(["pr", "edit", "7", "--repo", "o/r"]);
+      expect(readFileSync(join(fake, "gh.args"), "utf8")).toContain("needs-human");
+      sh(`git checkout -q main && git branch -qD ${BRANCH} && git push -q origin --delete ${BRANCH}`, work);
+      writeFileSync(join(fake, "curl.args"), "");
+      rmSync(join(fake, "gh.args"), { force: true });
+    }
+  });
+
+  it("FX7. the fix job died (no run log): the PR and the ticket get needs-human, and the step fails", () => {
+    const p = runPhase("push-fix", "ok", "20", fixTicket("x"));
+    expect(p.status).not.toBe(0);
+    expect(p.stderr).toContain("fix job did not finish");
+    expect(readFileSync(join(fake, "gh.args"), "utf8")).toContain("needs-human");
+    expect(curlCalls()).toContain("issueAddLabel");
+  });
+
+  it("FX5. needs-human labels the ticket and touches nothing else", () => {
+    const p = runPhase("needs-human", "ok", "20", fixTicket("x"));
+    expect(p.status).toBe(0);
+    const calls = curlCalls();
+    expect(calls).toContain("issueAddLabel");
+    expect(calls).not.toContain("commentCreate");
+    expect(existsSync(join(fake, "claude.args"))).toBe(false);
+    expect(existsSync(join(fake, "gh.args"))).toBe(false);
+  });
+
+  it("FX6. the fixing agent's environment has no GitHub or Linear token", () => {
+    runPhase("fix", "ok", "20", fixTicket(prBranch()));
+    const env = readFileSync(join(fake, "claude.env"), "utf8");
+    for (const v of ["LINEAR_API_KEY", "GH_TOKEN", "GITHUB_TOKEN", "APP_TOKEN"]) expect(env).not.toMatch(new RegExp(`^${v}=`, "m"));
   });
 });

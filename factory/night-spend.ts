@@ -1,7 +1,8 @@
 // Decides whether Nightly runs another batch tonight (FAC-9): only while tonight's spend is under
 // NIGHT_CAP_USD (repo variable, default 5), agent-ready-10k tickets remain, and it is night in Detroit
-// (6 p.m. to 6 a.m.). Spend = run-log costs (agent and autofix) since 6 p.m. + $0.50 per PR opened
-// for the review check, which doesn't log its cost. Used by the next job in .github/workflows/nightly.yml.
+// (6 p.m. to 6 a.m.). Spend = run-log costs (agent and autofix) since 6 p.m. + $0.50 per review run
+// (each PR opened and each autofix pushed starts one), since the review check doesn't log its cost.
+// Used by the next job in .github/workflows/nightly.yml.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -62,7 +63,8 @@ export function capFrom(value: string | undefined): number {
 
 export function decide(i: NightInput): Decision {
   const prsOpened = i.logs.filter((l) => l.status === "pr-opened").length;
-  const raw = i.logs.reduce((sum, l) => sum + (l.total_cost_usd ?? 0), 0) + prsOpened * REVIEW_ESTIMATE_USD;
+  const reviews = prsOpened + i.logs.filter((l) => l.status === "fix-pushed").length;
+  const raw = i.logs.reduce((sum, l) => sum + (l.total_cost_usd ?? 0), 0) + reviews * REVIEW_ESTIMATE_USD;
   const spend = Math.round(raw * 100) / 100;
   const h = local(i.now).h;
   const stop = (reason: string): Decision => ({ dispatch: false, reason, spend, prsOpened });
