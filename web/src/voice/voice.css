@@ -1,0 +1,241 @@
+/* Voice mode. Reuses the app's variables from styles.css. */
+
+.voice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 8px 0 32px;
+}
+
+.voice-top {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.voice-title {
+  margin: 0;
+  font: 600 22px/1.2 var(--serif);
+}
+
+.voice button,
+.voice a,
+.voice input,
+.talk-btn {
+  min-height: 36px;
+}
+
+.voice button:focus-visible,
+.voice a:focus-visible,
+.voice input:focus-visible,
+.talk-btn:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.voice-link {
+  background: none;
+  border: 0;
+  padding: 0 4px;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.talk-btn {
+  margin-top: 14px;
+  padding: 0 16px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: 600 14px var(--sans);
+  cursor: pointer;
+}
+
+.voice-mic-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 0 28px;
+  border: 2px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font: 600 17px var(--sans);
+  cursor: pointer;
+}
+
+.voice-mic-btn:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.voice-mic-btn.is-listening {
+  background: var(--stop);
+  border-color: var(--stop);
+}
+
+.voice-mic-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.is-listening .voice-mic-dot {
+  animation: voice-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes voice-pulse {
+  50% {
+    transform: scale(1.5);
+    opacity: 0.5;
+  }
+}
+
+.voice-status {
+  min-height: 1.5em;
+  margin: 0;
+  color: var(--ink-2);
+  text-align: center;
+}
+
+.voice-interim {
+  margin: 0;
+  color: var(--muted);
+  font: italic 18px/1.4 var(--serif);
+  text-align: center;
+}
+
+.voice-stop {
+  padding: 0 16px;
+  border: 1px solid var(--stop);
+  border-radius: var(--radius);
+  background: var(--stop-soft);
+  color: var(--stop);
+  font: 600 14px var(--sans);
+  cursor: pointer;
+}
+
+.voice-stop kbd {
+  margin-left: 6px;
+  font: 11px var(--mono);
+  opacity: 0.8;
+}
+
+.voice-text {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+.voice-text input {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 0 12px;
+  border: 1px solid var(--rule-2);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+}
+
+.voice-note {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.voice-examples,
+.voice-answer {
+  width: 100%;
+}
+
+.voice-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.voice-chip {
+  padding: 6px 12px;
+  border: 1px solid var(--rule-2);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font: 13px/1.35 var(--sans);
+  text-align: left;
+  cursor: pointer;
+}
+
+.voice-chip:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.voice-answer {
+  padding: 16px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+.voice-answer-text {
+  margin: 8px 0;
+  font: 17px/1.6 var(--serif);
+}
+
+.voice-answer .cite-n {
+  text-decoration: none;
+}
+
+.voice-sources {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.voice-sources a {
+  display: inline-flex;
+  align-items: center;
+  color: var(--cite);
+}
+
+.voice-sources .cite-n {
+  margin: 0 8px 0 0;
+}
+
+@media (max-width: 480px) {
+  .voice-mic-btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .voice-top {
+    flex-wrap: wrap;
+  }
+  .voice-answer {
+    padding: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice *,
+  .voice *::before,
+  .voice *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

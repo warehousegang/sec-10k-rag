@@ -4,6 +4,7 @@ import { Coverage, ExamplePicker, InlineExamples } from "./Examples";
 import { fetchConfig, type Config } from "./api";
 import { Trace } from "./Trace";
 import { useAsk } from "./useAsk";
+import { VoiceMode } from "./voice/VoiceMode";
 
 const REPO = "https://github.com/warehousegang/sec-10k-rag";
 const BASELINE = "dense";
@@ -46,18 +47,27 @@ export function App() {
     fetchConfig().then(setConfig, (e) => setLoadError(String(e.message ?? e)));
   }, []);
   const embed = new URLSearchParams(location.search).get("embed") === "1";
+  const [voice, setVoice] = useState(() => new URLSearchParams(location.search).get("mode") === "voice");
+  const setMode = (on: boolean) => {
+    const p = new URLSearchParams(location.search);
+    if (on) p.set("mode", "voice");
+    else p.delete("mode");
+    history.replaceState(null, "", p.size ? `?${p}` : location.pathname);
+    setVoice(on);
+  };
 
   return (
     <div className={embed ? "page is-embed" : "page"}>
-      {!embed && <Header />}
+      {!embed && <Header onTalk={() => setMode(true)} />}
       {loadError && <p className="callout is-error">The demo backend is unreachable ({loadError}).</p>}
-      {config && <Demo config={config} embed={embed} />}
+      {config && voice && <VoiceMode config={config} onExit={() => setMode(false)} />}
+      {config && !voice && <Demo config={config} embed={embed} />}
       {!embed && <Footer config={config} />}
     </div>
   );
 }
 
-function Header() {
+function Header({ onTalk }: { onTalk: () => void }) {
   return (
     <header className="hero">
       <div className="kicker">Retrieval-augmented generation, with the work shown</div>
@@ -67,6 +77,9 @@ function Header() {
         came from, the system declines when the filings don’t hold the answer, and the trace beside it shows how the
         passages were found.
       </p>
+      <button type="button" className="talk-btn" onClick={onTalk}>
+        Talk to it
+      </button>
     </header>
   );
 }
