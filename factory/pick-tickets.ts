@@ -1,7 +1,7 @@
 // Picks up to N FAC tickets labelled agent-ready-10k from Linear for the nightly build matrix.
 // Ported from warehousegang/factory-dashboard. That repo's swarm picks `agent-ready`; this one picks
 // only READY_LABEL, so each swarm builds only its own repo's tickets.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 export type Issue = {
@@ -146,6 +146,12 @@ export async function fetchIssues(apiKey: string, fetchImpl: typeof fetch = fetc
   }));
 }
 
+// The full tickets go to a file (uploaded as an artifact); the job output carries only ids. GitHub drops a
+// job output that contains any secret's value, so ticket text in the output could silently stop a night.
+export function slim(matrix: Picked[]): Pick<Picked, "identifier" | "number">[] {
+  return matrix.map(({ identifier, number }) => ({ identifier, number }));
+}
+
 export async function run(opts: { apiKey: string; n: number; fetchImpl?: typeof fetch; log?: (s: string) => void }) {
   const log = opts.log ?? console.log;
   const matrix = pickTickets(await fetchIssues(opts.apiKey, opts.fetchImpl), opts.n);
@@ -155,7 +161,8 @@ export async function run(opts: { apiKey: string; n: number; fetchImpl?: typeof 
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const { count, matrix } = await run({ apiKey: process.env.LINEAR_API_KEY ?? "", n: Number(process.env.N ?? 6) });
+  if (process.env.TICKETS_FILE) writeFileSync(process.env.TICKETS_FILE, JSON.stringify(matrix));
   if (process.env.GITHUB_OUTPUT) {
-    appendFileSync(process.env.GITHUB_OUTPUT, `count=${count}\nmatrix=${JSON.stringify(matrix)}\n`);
+    appendFileSync(process.env.GITHUB_OUTPUT, `count=${count}\nmatrix=${JSON.stringify(slim(matrix))}\n`);
   }
 }

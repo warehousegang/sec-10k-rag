@@ -4,7 +4,7 @@
 // (each PR opened and each autofix pushed starts one), since the review check doesn't log its cost.
 // Used by the next job in .github/workflows/nightly.yml.
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -87,8 +87,9 @@ export function summary(d: Decision, capUsd: number): string {
   ].join("\n");
 }
 
-/* v8 ignore start -- talks to GitHub and Linear; covered by the workflow's manual run */
-function runLogs(dir: string): NightInput["logs"] {
+// Run logs (run-log.json) anywhere under dir. A missing folder or an unreadable log counts as no logs.
+export function runLogs(dir: string): NightInput["logs"] {
+  if (!existsSync(dir)) return []; // a run whose build jobs didn't run has no logs to read
   return readdirSync(dir, { recursive: true, encoding: "utf8" })
     .filter((f) => f.endsWith("run-log.json"))
     .flatMap((f) => {
@@ -99,6 +100,8 @@ function runLogs(dir: string): NightInput["logs"] {
       }
     });
 }
+
+/* v8 ignore start -- talks to GitHub and Linear; covered by the workflow's manual run */
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const env = (k: string) => process.env[k] ?? "";

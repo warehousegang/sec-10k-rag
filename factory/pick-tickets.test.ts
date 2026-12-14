@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { type Issue, allowedPaths, fetchIssues, pickTickets, run } from "./pick-tickets";
+import { type Issue, allowedPaths, fetchIssues, pickTickets, run, slim } from "./pick-tickets";
 
 let seq = 0;
 function issue(over: Partial<Issue> = {}): Issue {
@@ -310,5 +310,13 @@ describe("run", () => {
     }).catch((e: Error) => e);
     expect(String(err)).not.toContain("lin_secret");
     expect(lines.join("\n")).not.toContain("lin_secret");
+  });
+});
+
+describe("10K-5. job output", () => {
+  it("the matrix output carries only identifiers and numbers, never ticket text", () => {
+    const picked = pickTickets([issue({ description: "**Allowed paths:** `src/x.ts`\n\nsecret-looking text" })], 3);
+    expect(slim(picked)).toEqual([{ identifier: picked[0].identifier, number: picked[0].number }]);
+    expect(JSON.stringify(slim(picked))).not.toContain("secret-looking");
   });
 });

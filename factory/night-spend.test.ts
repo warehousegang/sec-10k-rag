@@ -1,5 +1,8 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type NightInput, capFrom, decide, listRuns, nightStart, sinceNightStart, summary } from "./night-spend";
+import { type NightInput, capFrom, decide, listRuns, nightStart, runLogs, sinceNightStart, summary } from "./night-spend";
 
 // 2 a.m. EST on Dec 13 2026 (07:00 UTC): inside the night.
 const NIGHT = new Date("2026-12-13T07:00:00Z");
@@ -114,5 +117,21 @@ describe("listRuns", () => {
     const ok = () => '{"id":1,"createdAt":"2026-12-13T06:23:00Z"}\n{"id":2,"createdAt":"2026-12-13T07:00:00Z"}\n';
     expect(listRuns("nightly.yml", ok)).toEqual([{ id: 1, createdAt: "2026-12-13T06:23:00Z" }, { id: 2, createdAt: "2026-12-13T07:00:00Z" }]);
     expect(() => listRuns("nightly.yml", () => { throw new Error("gh: Server Error (HTTP 502)"); })).toThrow(/502/);
+  });
+});
+
+describe("10K-6. runLogs", () => {
+  it("a missing logs folder gives no logs instead of crashing", () => {
+    expect(runLogs(join(tmpdir(), "night-spend-missing-folder-x9"))).toEqual([]);
+  });
+
+  it("reads run-log.json files in subfolders and skips unreadable ones", () => {
+    const dir = mkdtempSync(join(tmpdir(), "night-logs-"));
+    mkdirSync(join(dir, "a"));
+    mkdirSync(join(dir, "b"));
+    writeFileSync(join(dir, "a", "run-log.json"), JSON.stringify({ total_cost_usd: 0.4, status: "pr-opened" }));
+    writeFileSync(join(dir, "b", "run-log.json"), "not json");
+    writeFileSync(join(dir, "other.json"), JSON.stringify({ total_cost_usd: 9, status: "pr-opened" }));
+    expect(runLogs(dir)).toEqual([{ total_cost_usd: 0.4, status: "pr-opened" }]);
   });
 });
