@@ -4,7 +4,8 @@
     GET /api/ask      a streamed answer with its retrieval trace (server-sent events)
     GET /api/answer   the same answer as one JSON object
     GET /api/search   retrieval only, with the per-stage trace
-    GET /api/stats    today's spend against the budget, question count, latency percentiles
+    POST /api/voice/ask   a short spoken answer with its sources, for the voice page
+    GET /api/stats   today's spend against the budget, question count, latency percentiles
     /                 the demo UI (web/dist), when it has been built
 
 Every answered question logs one JSON line: variant, latency per stage, LLM cost and
@@ -25,12 +26,14 @@ from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from importlib.resources import files
+from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pgvector.psycopg import register_vector
 from psycopg_pool import ConnectionPool
+from pydantic import BaseModel, StringConstraints
 
 from tenk.answer import DEFAULT_MIN_RERANK, Answer, Answerer, DeclineNote, coverage_note
 from tenk.config import get_settings
@@ -48,6 +51,7 @@ from tenk.retrieval.pipeline import (
     _cross_encoder,
 )
 from tenk.retrieval.query import find_companies
+from tenk.voice import to_speech
 
 log = logging.getLogger("tenk.queries")  # one JSON line per answered question, on stderr
 if not log.handlers:
@@ -123,6 +127,7 @@ pool: ConnectionPool | None = None
 coverage = ""
 ledger: Ledger | None = None
 limiter = RateLimiter({60: settings.rate_limit_per_minute, 86400: settings.rate_limit_per_day})
+voice_limiter = RateLimiter({86400: settings.voice_rate_limit_per_day})
 gate = Gate(settings.max_concurrent_questions, settings.queue_seconds)
 recent: deque[dict] = deque(maxlen=2000)  # recent log records, for /api/stats
 
@@ -319,7 +324,9 @@ def search(
     }
 
 
-def _log(q: str, variant: str, answer: Answer, trace: Trace, total_ms: float) -> dict:
+def _log(
+    q: str, variant: str, answer: Answer, trace: Trace, total_ms: float, channel: str | None = None
+) -> dict:
     cost = answer.llm.cost_usd + trace.llm.cost_usd
     record = {"q": q, "variant": variant, "abstained": answer.abstained,
               "abstain_reason": answer.abstain_reason, "cost_usd": round(cost, 6),
@@ -327,6 +334,8 @@ def _log(q: str, variant: str, answer: Answer, trace: Trace, total_ms: float) ->
               "llm_calls": answer.llm.calls,
               "timings_ms": {**trace.timings_ms, "generate": round(answer.latency_ms, 1)},
               "latency_ms": round(total_ms)}  # fmt: skip
+    if channel:
+        record["channel"] = channel
     log.info(json.dumps(record))
     recent.append({**record, "day": today()})
     return record
@@ -360,6 +369,62 @@ def answer(
         "hits": [h.__dict__ for h in hits],
         "cost_usd": record["cost_usd"],
     }
+
+
+VOICE_LIMIT = "You've asked a lot today. Try again tomorrow, or type your question instead."
+VOICE_BUSY = BUSY
+VOICE_OVER_BUDGET = ("The demo has used today's API budget, so it can only answer questions it "
+                     "has answered before. It resets at midnight, London time.")  # fmt: skip
+VOICE_ERROR = "Sorry, something went wrong. Try again in a moment."
+
+
+class VoiceQuestion(BaseModel):
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=300)]
+
+
+def _voice_error(status: int, spoken: str, headers: dict[str, str] | None = None) -> JSONResponse:
+    return JSONResponse({"spoken": spoken}, status_code=status, headers=headers)
+
+
+@app.post("/api/voice/ask")
+def voice_ask(body: VoiceQuestion, request: Request) -> JSONResponse:
+    """A short answer for the voice page: `spoken` for the speech engine, `text` and
+    `citations` for the screen. Same pipeline, cache, limits and budget as /api/answer."""
+    q, ip = body.question, client_ip(request)
+    wait = limiter.hit(ip) or voice_limiter.hit(ip)
+    if wait:
+        return _voice_error(429, VOICE_LIMIT, {"Retry-After": str(int(wait) + 1)})
+    start = time.perf_counter()
+    try:
+        hits, trace, _ = _retrieve(q, DEFAULT_VARIANT, PASSAGES)
+        answerer = Answerer()
+        result = answerer.answer(q, hits)
+        decline = _decline(q, answerer, result, hits) if result.abstained else None
+    except Busy:
+        return _voice_error(503, VOICE_BUSY)
+    except BudgetExceeded:
+        return _voice_error(503, VOICE_OVER_BUDGET)
+    except Exception:
+        log.exception("voice ask failed: %s", q)
+        return _voice_error(500, VOICE_ERROR)
+    record = _log(q, DEFAULT_VARIANT, result, trace, (time.perf_counter() - start) * 1000, "voice")
+    if decline:
+        text = decline["text"] or result.text
+        cites, tips = decline["citations"], decline["suggestions"]
+    else:
+        text, cites, tips = result.text, [asdict(c) for c in result.citations], []
+    spoken = to_speech(text, abstained=result.abstained, has_citations=bool(cites),
+                       suggestion=tips[0] if tips else None)  # fmt: skip
+    fields = ("n", "ticker", "fiscal_year", "item", "page", "url")
+    return JSONResponse({
+        "spoken": spoken,
+        "text": text,
+        "abstained": result.abstained,
+        "citations": [{k: c[k] for k in fields} for c in cites],
+        "suggestions": tips,
+        "latency_ms": record["latency_ms"],
+        "cost_usd": record["cost_usd"],
+    })  # fmt: skip
 
 
 def _sse(event: str, data: object) -> str:
