@@ -82,7 +82,7 @@ export function reduce(state: VoiceState, event: VoiceEvent): VoiceState {
 export function statusText(state: VoiceState): string {
   switch (state.phase) {
     case "idle":
-      return "Tap the mic and ask about a company's 10-K.";
+      return "Tap the Mic, ask one of the questions below to hear an answer";
     case "listening":
       return "Listening…";
     case "thinking":

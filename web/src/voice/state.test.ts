@@ -148,7 +148,7 @@ describe("unexpected events", () => {
 
 describe("statusText and micLabel", () => {
   it("statusText per phase", () => {
-    expect(statusText(at("idle"))).toBe("Tap the mic and ask about a company's 10-K.");
+    expect(statusText(at("idle"))).toBe("Tap the Mic, ask one of the questions below to hear an answer");
     expect(statusText(at("listening"))).toBe("Listening…");
     expect(statusText(at("thinking"))).toBe("Checking the filings…");
     expect(statusText(at("speaking"))).toBe("Answering…");
