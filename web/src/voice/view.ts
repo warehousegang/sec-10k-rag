@@ -25,6 +25,22 @@ export function pickExamples(examples: string[], n: number): string[] {
   return [...seen];
 }
 
+/**
+ * What to list under the answer. In a call the questions are plain text (you can't tap one into a
+ * live call) under a heading; the answer's suggestions replace the examples only when it has some.
+ * Outside a call it is the old behaviour: the suggestions (or the examples before any answer), tappable.
+ */
+export function promptList(s: {
+  inCall: boolean;
+  // Retell answers carry no suggestions; `text` keeps TypeScript's weak-type check happy.
+  answer: { text: string; suggestions?: string[] } | null | undefined;
+  examples: string[];
+}): { heading: string | null; items: string[]; tappable: boolean } {
+  const suggestions = s.answer?.suggestions ?? [];
+  if (!s.inCall) return { heading: null, items: s.answer ? suggestions : s.examples, tappable: true };
+  return { heading: "Try asking:", items: suggestions.length > 0 ? suggestions : s.examples, tappable: false };
+}
+
 export type MicAction = "begin" | "end-call" | "start-browser" | "stop-browser" | "none";
 
 /**

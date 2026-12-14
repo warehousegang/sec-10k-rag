@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { micAction, pickExamples, sourceLabel, urlWithMode, voiceModeFromUrl } from "./view";
+import { micAction, pickExamples, promptList, sourceLabel, urlWithMode, voiceModeFromUrl } from "./view";
 
 describe("sourceLabel", () => {
   it("formats ticker, fiscal year, item and page", () => {
@@ -59,6 +59,45 @@ describe("micAction", () => {
   it("still begins a Retell call in an unsupported browser, until Retell falls back", () => {
     expect(micAction({ inCall: false, phase: "unsupported", retellTried: false })).toBe("begin");
     expect(micAction({ inCall: false, phase: "unsupported", retellTried: true })).toBe("none");
+  });
+});
+
+describe("promptList", () => {
+  const examples = ["q1", "q2", "q3", "q4", "q5"];
+  const ans = (suggestions: string[]) => ({ text: "a", suggestions });
+  it("shows the examples as plain text in a call with no answer", () => {
+    expect(promptList({ inCall: true, answer: null, examples })).toEqual({
+      heading: "Try asking:",
+      items: examples,
+      tappable: false,
+    });
+  });
+  it("shows the suggestions as plain text in a call with an answer that has them", () => {
+    expect(promptList({ inCall: true, answer: ans(["s1", "s2"]), examples })).toEqual({
+      heading: "Try asking:",
+      items: ["s1", "s2"],
+      tappable: false,
+    });
+  });
+  it("keeps the examples in a call when the answer has no suggestions", () => {
+    expect(promptList({ inCall: true, answer: ans([]), examples })).toEqual({
+      heading: "Try asking:",
+      items: examples,
+      tappable: false,
+    });
+  });
+  it("stays tappable with no heading outside a call", () => {
+    expect(promptList({ inCall: false, answer: null, examples })).toEqual({ heading: null, items: examples, tappable: true });
+    expect(promptList({ inCall: false, answer: ans(["s1"]), examples })).toEqual({
+      heading: null,
+      items: ["s1"],
+      tappable: true,
+    });
+    expect(promptList({ inCall: false, answer: ans([]), examples })).toEqual({
+      heading: null,
+      items: [],
+      tappable: true,
+    });
   });
 });
 
