@@ -1,8 +1,17 @@
 import { useEffect, useState } from "react";
 import "./voice.css";
 import { micLabel, statusText } from "./state";
+import { useRetell } from "./useRetell";
 import { useVoice } from "./useVoice";
 import { pickExamples, sourceLabel, urlWithMode } from "./view";
+
+const CALL_STATUS = {
+  idle: "",
+  connecting: "Connecting…",
+  listening: "Listening",
+  speaking: "Speaking",
+  ended: "Call ended",
+} as const;
 
 interface Props {
   examples: string[];
@@ -11,40 +20,72 @@ interface Props {
 
 export function VoiceMode({ examples, onExit }: Props) {
   const [state, { start, stop, ask }] = useVoice();
+  // A failed call leaves its message up and hands over to the browser voice flow.
+  const [call, callControls] = useRetell(start);
   const [draft, setDraft] = useState("");
+  const inCall = call.phase !== "idle" && call.phase !== "ended";
+  const callShown = inCall;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") stop();
+      if (e.key !== "Escape") return;
+      if (inCall) callControls.end();
+      else stop();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [stop]);
+  }, [stop, inCall, callControls]);
 
   const label = micLabel(state);
   const unsupported = state.phase === "unsupported";
-  const answer = state.answer;
-  const chips = answer ? answer.suggestions : state.question ? [] : pickExamples(examples, 5);
+  const answer = callShown ? call.answer : (state.answer ?? call.answer);
+  const chips = callShown ? [] : state.answer ? state.answer.suggestions : state.question ? [] : pickExamples(examples, 5);
+  const startCall = async () => {
+    if ((await callControls.begin()) === "browser") start();
+  };
 
   return (
     <section className="voice">
       <button
         type="button"
         className="voice__mic"
-        data-phase={state.phase}
-        aria-label={label}
-        disabled={unsupported}
-        onClick={() => (label === "Ask" ? start() : stop())}
+        data-phase={inCall ? (call.phase === "speaking" ? "speaking" : "listening") : state.phase}
+        aria-label={inCall ? "End call" : label}
+        disabled={unsupported && !inCall}
+        onClick={() => (inCall ? callControls.end() : label === "Ask" ? start() : stop())}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z" />
         </svg>
       </button>
       <p className="voice__status" aria-live="polite">
-        {statusText(state)}
+        {callShown ? CALL_STATUS[call.phase] : statusText(state)}
+        {call.secondsLeft !== null && inCall ? ` · ${call.secondsLeft}s left` : ""}
       </p>
-      {state.phase === "listening" && state.transcript && <p className="voice__transcript">{state.transcript}</p>}
-      {state.error && state.phase !== "idle" && <p className="voice__error">{state.error.spoken}</p>}
+      {inCall ? (
+        <>
+          {call.transcript && <p className="voice__transcript">{call.transcript}</p>}
+          {call.needsPlayback && (
+            <button type="button" className="voice__chip" onClick={() => callControls.resumeAudio()}>
+              Tap to hear
+            </button>
+          )}
+          <button type="button" className="voice__chip" onClick={() => callControls.end()}>
+            End call
+          </button>
+        </>
+      ) : (
+        state.phase === "idle" && (
+          <button type="button" className="voice__chip" onClick={startCall}>
+            Start call
+          </button>
+        )
+      )}
+      {!callShown && state.phase === "listening" && state.transcript && (
+        <p className="voice__transcript">{state.transcript}</p>
+      )}
+      {call.error && !inCall && <p className="voice__error">{call.error}</p>}
+      {!callShown && state.error && state.phase !== "idle" && <p className="voice__error">{state.error.spoken}</p>}
       {answer && (
         <>
           <p className="voice__answer">{answer.text}</p>
