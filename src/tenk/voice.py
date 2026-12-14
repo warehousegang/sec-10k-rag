@@ -61,7 +61,8 @@ def _sub(pattern: re.Pattern[str], fn: Callable[[re.Match[str]], str], text: str
     def repl(m: re.Match[str]) -> str:
         out = fn(m)
         before = text[: m.start()].rstrip()
-        if out and (not before or before[-1] in ".!?"):
+        last = before.split()[-1].lower().lstrip("\"'(") if before else ""
+        if out and (not before or (before[-1] in ".!?" and last not in _NON_BREAKING)):
             out = out[0].upper() + out[1:]
         return out
 
