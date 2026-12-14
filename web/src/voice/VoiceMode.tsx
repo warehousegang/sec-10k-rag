@@ -3,7 +3,7 @@ import "./voice.css";
 import { micLabel, statusText } from "./state";
 import { useRetell } from "./useRetell";
 import { useVoice } from "./useVoice";
-import { micAction, pickExamples, sourceLabel, urlWithMode } from "./view";
+import { micAction, pickExamples, promptList, sourceLabel, urlWithMode } from "./view";
 
 const CALL_STATUS = {
   idle: "",
@@ -41,7 +41,11 @@ export function VoiceMode({ examples, onExit }: Props) {
   const label = micLabel(state);
   const unsupported = state.phase === "unsupported";
   const answer = callShown ? call.answer : (state.answer ?? call.answer);
-  const chips = callShown ? [] : state.answer ? state.answer.suggestions : state.question ? [] : pickExamples(examples, 5);
+  const prompts = promptList({
+    inCall: callShown,
+    answer: callShown ? call.answer : state.answer,
+    examples: callShown || !state.question ? pickExamples(examples, 5) : [],
+  });
   const action = micAction({ inCall, phase: state.phase, retellTried });
   const onMic = async () => {
     if (action === "end-call") callControls.end();
@@ -106,16 +110,25 @@ export function VoiceMode({ examples, onExit }: Props) {
           )}
         </>
       )}
-      {chips.length > 0 && (
-        <ul className="voice__chips">
-          {chips.map((q) => (
-            <li key={q}>
-              <button type="button" className="voice__chip" onClick={() => ask(q)}>
-                {q}
-              </button>
-            </li>
-          ))}
-        </ul>
+      {prompts.items.length > 0 && (
+        <>
+          {prompts.heading && <p className="voice__status">{prompts.heading}</p>}
+          <ul className="voice__chips">
+            {prompts.items.map((q) =>
+              prompts.tappable ? (
+                <li key={q}>
+                  <button type="button" className="voice__chip" onClick={() => ask(q)}>
+                    {q}
+                  </button>
+                </li>
+              ) : (
+                <li key={q} className="voice__chip">
+                  {q}
+                </li>
+              ),
+            )}
+          </ul>
+        </>
       )}
       {unsupported && (
         <form
