@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     daily_budget_usd: float = 2.0  # Claude spend per UTC day; cached answers stay free
     rate_limit_per_minute: int = 5  # questions per client; 0 turns a limit off
     rate_limit_per_day: int = 40
+    voice_rate_limit_per_day: int = 20  # POST /api/voice/ask per client, on top of the above
     # Retrievals (embedding + rerank, CPU-bound) running at once; others wait up to
     # queue_seconds for a slot, then get a "busy" reply. Cached retrievals and answer
     # generation (network-bound) don't take a slot.
