@@ -5,10 +5,15 @@
 #             or Linear token ever reaches the agent. Writes changes.patch and run-log.json.
 #   publish - on a fresh runner: applies the patch to a fresh clone, pushes the branch,
 #             opens the PR and comments on Linear. Nothing the agent ran can touch this runner.
+# Autofix (.github/workflows/autofix.yml) uses the same split for a PR the review blocked:
+#   fix         - the agent fixes the review's must-fix findings on the PR's branch (checked out by the job)
+#   push-fix    - on a fresh runner: pushes the fix as one commit to the PR's branch, comments on the PR
+#                 and Linear
+#   needs-human - labels the ticket needs-human in Linear (the PR label is added by the workflow)
 # Never prints secrets.
 set -euo pipefail
 
-PHASE="${1:?usage: run-agent.sh agent|publish}"
+PHASE="${1:?usage: run-agent.sh agent|publish|fix|push-fix|needs-human}"
 MODEL="${MODEL:-claude-sonnet-5-5}"
 case "$MODEL" in *sonnet*) ;; *) echo "refusing model $MODEL: the build job runs Sonnet only" >&2; exit 2 ;; esac
 MAX_TURNS="${MAX_TURNS:-40}"
@@ -28,9 +33,8 @@ scrubbed() (
   exec "$@"
 )
 
-run_agent() {
-  local prompt start code=0
-  prompt="You are working on Linear ticket $(ticket identifier): $(ticket title).
+build_prompt() {
+  echo "You are working on Linear ticket $(ticket identifier): $(ticket title).
 Follow AGENTS.md. Change only files inside the ticket's allowed paths. Write the failing test first,
 then the code. Before you finish run make fmt, make lint and make test; if you changed anything under web/,
 also run make web-test and make web-build. These make targets are the only shell commands you can run.
@@ -41,6 +45,29 @@ the PR description, not the code.
 
 Ticket:
 $(ticket description)"
+}
+
+# The review's must-fix findings come from our own reviewer bot; they are still treated as task data.
+fix_prompt() {
+  echo "You are fixing the pull request for Linear ticket $(ticket identifier): $(ticket title).
+The PR's branch is checked out. An automated reviewer blocked it with the must-fix findings listed below
+(autofix round $(ticket round)). Follow AGENTS.md. Fix every finding and nothing else, inside the ticket's
+allowed paths. For each bug, first add a test that fails because of it, then fix the code. Never change or
+delete an existing test's expected value. Before you finish run make fmt, make lint and make test; if you
+changed anything under web/, also run make web-test and make web-build. These make targets are the only shell
+commands you can run. Do not commit, push or open a PR: leave your changes in the working tree.
+Before you finish, write EVIDENCE.md in the repo root: one line per finding, with the test that proves it is
+fixed. Do not commit EVIDENCE.md; it goes into a PR comment, not the code.
+
+Must-fix findings:
+$(ticket findings)
+
+Ticket:
+$(ticket description)"
+}
+
+run_agent() {
+  local prompt="$1" start code=0
   start=$(date +%s)
   rm -f "$OUT_DIR/.timed-out"
   scrubbed claude -p "$prompt" --model "$MODEL" --max-turns "$MAX_TURNS" --output-format json \
@@ -168,8 +195,57 @@ publish() {
   in_review
 }
 
+# Autofix: one commit on the PR's existing branch. The branch must still be at the commit the agent fixed;
+# if it moved, the patch is not applied and the run fails loudly.
+push_fix() {
+  [ -f "$LOG" ] || { echo "no run log: the fix job did not finish" >&2; return 1; }
+  local evidence
+  evidence=$(jq -r '.evidence // ""' "$LOG")
+  log_set 'del(.evidence)'
+  if [ "$(jq -r .status "$LOG")" != agent-done ]; then
+    echo "nothing to push: $(jq -r .status "$LOG")"; needs_human; return
+  fi
+  if [ ! -s "$OUT_DIR/changes.patch" ]; then
+    log_set '.status = "no-changes"'; echo "agent made no changes"; needs_human; return
+  fi
+  local tmp clone branch pr round head
+  tmp=$(mktemp -d)
+  clone="$tmp/repo"
+  branch=$(ticket branch)
+  pr=$(ticket pr)
+  round=$(ticket round)
+  g() { git -c core.hooksPath=/dev/null -c credential.helper= \
+    -c credential.helper='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' "$@"; }
+  g clone -q --depth 1 --branch "$branch" "$REPO_URL" "$clone"
+  cd "$clone"
+  head=$(git rev-parse HEAD)
+  if [ "$head" != "$(ticket headSha)" ]; then
+    echo "branch $branch moved since the review ($head); not pushing" >&2; return 1
+  fi
+  g apply --index "$OUT_DIR/changes.patch"
+  g -c user.name=factory-agent -c user.email=factory-agent@users.noreply.github.com \
+    commit -qm "$(ticket identifier): autofix round $round"
+  g push -q origin "$branch"
+  log_set --arg pr "https://github.com/$GITHUB_REPOSITORY/pull/$pr" '.pr = $pr | .status = "fix-pushed"'
+  echo "pushed autofix round $round to $branch"
+
+  jq -rn --arg ev "$evidence" --arg round "$round" '
+    ($ev | gsub("[`\r]"; "") | sub("\\s+$"; "")) as $e
+    | "**Autofix round \($round)** pushed for the review'"'"'s must-fix findings.\n\n"
+      + (if $e == "" then "Agent provided no evidence." else "```text\n" + ($e | split("\n")[:60] | join("\n"))[:4000] + "\n```" end)' \
+    >"$tmp/comment.md"
+  gh pr comment "$pr" --repo "$GITHUB_REPOSITORY" --body-file "$tmp/comment.md" >/dev/null \
+    || echo "PR comment failed" >&2
+  linear 'mutation($id: String!, $body: String!) { commentCreate(input: {issueId: $id, body: $body}) { success } }' \
+    "$(issue_vars '{body: $b}' --arg b "[agent] autofix round $round pushed to PR #$pr")" \
+    | jq -e '.data.commentCreate.success' >/dev/null || { echo "Linear comment failed" >&2; return 1; }
+}
+
 case "$PHASE" in
-  agent) run_agent ;;
+  agent) run_agent "$(build_prompt)" ;;
   publish) publish ;;
+  fix) run_agent "$(fix_prompt)" ;;
+  push-fix) push_fix ;;
+  needs-human) needs_human ;;
   *) echo "unknown phase: $PHASE" >&2; exit 2 ;;
 esac

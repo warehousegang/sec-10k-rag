@@ -11,7 +11,8 @@
 - Tests: pytest in `tests/`, Vitest in `web/src/**/*.test.ts`. Lint: ruff.
 - Deploy: Railway builds the `Dockerfile` from `main`, after CI passes.
 - The nightly swarm lives in `factory/` and `.github/workflows/`. It picks Linear tickets labelled
-  `agent-ready-10k`.
+  `agent-ready-10k`. When the review blocks an agent PR, `autofix.yml` sends its must-fix findings back to an
+  agent on the same branch, up to 2 rounds, then labels the PR and ticket `needs-human`.
 
 ## Commands
 

@@ -1,0 +1,143 @@
+name: Autofix
+
+# When the review check fails on an agent PR (branch fac-*, from this repo), an agent fixes the review's
+# must-fix findings on the same branch and pushes one commit ("FAC-n: autofix round k"). The push starts
+# CI, review and automerge again. After 2 rounds, or when the review failed without a must-fix finding,
+# the PR and its ticket get needs-human instead.
+# Same split as nightly.yml: `decide` runs only main's factory/ scripts (GitHub and Linear tokens, no PR
+# code); `fix` runs the agent on the PR's code with ANTHROPIC_API_KEY only; `push` applies the patch on a
+# fresh runner with the factory App token, so the push starts workflows (FAC-51).
+# workflow_run always runs this file from main, never from the PR.
+
+on:
+  workflow_run:
+    workflows: [Review]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autofix-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  decide:
+    name: decide
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      startsWith(github.event.workflow_run.head_branch, 'fac-') &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: { contents: read, pull-requests: write }
+    outputs:
+      action: ${{ steps.decide.outputs.action }}
+      pr: ${{ steps.decide.outputs.pr }}
+    steps:
+      - uses: actions/checkout@v4 # main, for the trusted scripts only
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: factory/package-lock.json }
+      - run: npm ci
+        working-directory: factory
+      - id: decide
+        working-directory: factory
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          OUT_DIR: ${{ runner.temp }}/in
+        run: npx tsx autofix.ts
+      - uses: actions/upload-artifact@v4
+        if: steps.decide.outputs.action == 'fix'
+        with:
+          name: fix-input
+          path: ${{ runner.temp }}/in/fix-input.json
+          retention-days: 7
+      - name: Hand the PR and ticket to a human
+        if: steps.decide.outputs.action == 'needs-human'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          PR: ${{ steps.decide.outputs.pr }}
+          OUT_DIR: ${{ runner.temp }}/in
+        run: |
+          gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --add-label needs-human
+          TICKET_JSON="$(cat "$OUT_DIR/fix-input.json")" factory/run-agent.sh needs-human
+
+  fix:
+    name: fix
+    needs: decide
+    if: needs.decide.outputs.action == 'fix'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4 # the PR's code, which the agent fixes
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with: { name: fix-input, path: "${{ runner.temp }}/in" }
+      # The runner script comes from main, not from the PR's checkout, and lives outside the work tree.
+      - run: git fetch -q --depth 1 origin main && git show FETCH_HEAD:factory/run-agent.sh > "$RUNNER_TEMP/run-agent.sh"
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci
+        working-directory: web
+      - run: npm install -g @anthropic-ai/claude-code@2.1.346
+      - name: Run agent on the review findings
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OUT_DIR: ${{ runner.temp }}/out
+        run: |
+          mkdir -p "$OUT_DIR"
+          TICKET_JSON="$(cat "$RUNNER_TEMP/in/fix-input.json")" bash "$RUNNER_TEMP/run-agent.sh" fix
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-fix
+          path: |
+            ${{ runner.temp }}/out/run-log.json
+            ${{ runner.temp }}/out/changes.patch
+          retention-days: 7
+
+  push:
+    name: push
+    needs: [decide, fix]
+    if: always() && needs.decide.outputs.action == 'fix'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4 # main, for the trusted script only
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: fix-input, path: "${{ runner.temp }}/in" }
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { name: agent-fix, path: "${{ runner.temp }}/out" }
+      - uses: actions/create-github-app-token@v2
+        id: app
+        with:
+          app-id: ${{ secrets.FACTORY_APP_ID }}
+          private-key: ${{ secrets.FACTORY_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Push the fix, comment on the PR and Linear
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+          OUT_DIR: ${{ runner.temp }}/out
+          REPO_URL: https://github.com/${{ github.repository }}.git
+        run: |
+          TICKET_JSON="$(cat "$RUNNER_TEMP/in/fix-input.json")" factory/run-agent.sh push-fix
+      # Named like nightly's run logs, so factory/night-spend.ts counts autofix spend in the night's cap.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: run-log-fac-autofix-${{ github.run_id }}
+          path: ${{ runner.temp }}/out/run-log.json
+          retention-days: 30
