@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_DAILY_LIMIT,
   MAX_ROUNDS,
+  countFixes,
+  dailyLimitFrom,
   type ReviewComment,
   type Situation,
   decide,
@@ -37,6 +40,8 @@ const situation = (over: Partial<Situation> = {}): Situation => ({
   labels: [],
   rounds: 0,
   findings: ["- src/tenk/voice.py:77 [item 7 · correctness · must-fix] cut breaks 1,200"],
+  fixesLast24h: 0,
+  dailyLimit: 6,
   ...over,
 });
 
@@ -117,6 +122,32 @@ describe("decide", () => {
   });
 });
 
+describe("daily limit", () => {
+  it("AF14. at the 24-hour limit a blocked PR goes to a human instead of starting an agent", () => {
+    expect(decide(situation({ fixesLast24h: 5 })).action).toBe("fix");
+    expect(decide(situation({ fixesLast24h: 6 }))).toEqual({
+      action: "needs-human",
+      reason: "autofix limit reached: 6 fixes in the last 24 hours (limit 6)",
+    });
+    expect(decide(situation({ dailyLimit: 0 })).action).toBe("needs-human");
+  });
+
+  it("AF15. the limit defaults to 6; a bad value is an error, never 'no limit'", () => {
+    expect(DEFAULT_DAILY_LIMIT).toBe(6);
+    expect(dailyLimitFrom(undefined)).toBe(6);
+    expect(dailyLimitFrom("")).toBe(6);
+    expect(dailyLimitFrom("2")).toBe(2);
+    for (const bad of ["-1", "abc", "1.5", "Infinity"]) expect(() => dailyLimitFrom(bad), bad).toThrow(/AUTOFIX_DAILY_LIMIT/);
+  });
+
+  it("AF16. counts runs whose fix job ran (finished or still running), not skipped ones", () => {
+    const job = (conclusion: string | null, status = "completed") => [{ name: "decide", conclusion: "success", status }, { name: "fix", conclusion, status }];
+    expect(
+      countFixes([job("success"), job("failure"), job("skipped"), job(null, "in_progress"), [{ name: "decide", conclusion: "success", status: "completed" }]]),
+    ).toBe(3);
+  });
+});
+
 describe("findingsText", () => {
   it("AF9. caps the text the agent sees", () => {
     const long = Array.from({ length: 400 }, (_, i) => `- a.py:${i} [item 7 · correctness · must-fix] ${"x".repeat(40)}`);
@@ -128,7 +159,9 @@ describe("findingsText", () => {
 });
 
 describe("main", () => {
-  function setup(over: { conclusion?: string; commits?: string[]; comments?: ReviewComment[]; labels?: string[]; prs?: number[] } = {}) {
+  function setup(
+    over: { conclusion?: string; commits?: string[]; comments?: ReviewComment[]; labels?: string[]; prs?: number[]; fixRuns?: number[]; limit?: string } = {},
+  ) {
     const dir = mkdtempSync(join(tmpdir(), "autofix-"));
     const eventPath = join(dir, "event.json");
     writeFileSync(
@@ -156,6 +189,8 @@ describe("main", () => {
         });
       }
       if (url.includes("/pulls?state=open")) return Response.json([{ number: 12 }]);
+      if (url.includes("/actions/workflows/autofix.yml/runs")) return Response.json({ workflow_runs: (over.fixRuns ?? []).map((id) => ({ id })).concat([{ id: 999 }]) });
+      if (url.includes("/actions/runs/")) return Response.json({ jobs: [{ name: "fix", conclusion: "success", status: "completed" }] });
       if (url.includes("/pulls/12/commits")) return Response.json((over.commits ?? []).map((message) => ({ commit: { message } })));
       if (url.includes("/pulls/12/comments")) return Response.json(over.comments ?? [comment("[item 7 · correctness · must-fix] cut breaks 1,200")]);
       if (url.endsWith("/pulls/12")) return Response.json({ state: "open", labels: (over.labels ?? []).map((name) => ({ name })) });
@@ -167,6 +202,8 @@ describe("main", () => {
       LINEAR_API_KEY: LINEAR_KEY,
       OUT_DIR: join(dir, "out"),
       GITHUB_OUTPUT: join(dir, "github-output"),
+      GITHUB_RUN_ID: "999",
+      AUTOFIX_DAILY_LIMIT: over.limit ?? "",
     };
     writeFileSync(env.GITHUB_OUTPUT, "");
     return { dir, env, calls, fetchImpl };
@@ -200,6 +237,14 @@ describe("main", () => {
     const { env, calls, fetchImpl } = setup({ prs: [] });
     expect((await main(env, fetchImpl)).action).toBe("fix");
     expect(calls.some((c) => c.url.includes("/pulls?state=open&head=warehousegang:fac-56-"))).toBe(true);
+  });
+
+  it("AF17. counts other autofix runs of the last 24 hours (not this one) against the limit", async () => {
+    const a = setup({ fixRuns: [1, 2], limit: "3" });
+    expect((await main(a.env, a.fetchImpl)).action).toBe("fix");
+    expect(a.calls.some((c) => c.url.includes("/actions/runs/999/"))).toBe(false);
+    const b = setup({ fixRuns: [1, 2, 3], limit: "3" });
+    expect(await main(b.env, b.fetchImpl)).toMatchObject({ action: "needs-human", reason: expect.stringContaining("limit reached") });
   });
 
   it("AF13. a passing review is skipped without calling Linear or writing input", async () => {

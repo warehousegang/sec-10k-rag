@@ -9,6 +9,10 @@ import { pathToFileURL } from "node:url";
 import { ticketFromBranch } from "./linear-done";
 
 export const MAX_ROUNDS = 2;
+// Hard limit on agent fixes per rolling 24 hours, checked before the agent starts. The night cap in
+// night-spend.ts only counts spend after the fact and only between 6 p.m. and 6 a.m.; this bounds
+// autofix spend at any hour. Repo variable AUTOFIX_DAILY_LIMIT overrides it.
+export const DEFAULT_DAILY_LIMIT = 6;
 const REVIEW_BOT = "github-actions[bot]";
 const MUST_FIX = /^\[item \d+ · [^\]]* · must-fix\]/;
 const ROUND_COMMIT = /^FAC-\d+: autofix round \d+/;
@@ -33,6 +37,8 @@ export type Situation = {
   labels: string[];
   rounds: number;
   findings: string[];
+  fixesLast24h: number;
+  dailyLimit: number;
 };
 
 export type Decision = { action: "fix" | "needs-human" | "skip"; reason: string; round?: number };
@@ -61,7 +67,22 @@ export function decide(s: Situation): Decision {
   if (s.rounds >= MAX_ROUNDS) return { action: "needs-human", reason: `still blocked after ${s.rounds} autofix rounds` };
   // A failed review with no must-fix comment (a crash, a turn limit) gives an agent nothing to fix.
   if (s.findings.length === 0) return { action: "needs-human", reason: "review failed without must-fix findings" };
+  if (s.fixesLast24h >= s.dailyLimit) {
+    return { action: "needs-human", reason: `autofix limit reached: ${s.fixesLast24h} fixes in the last 24 hours (limit ${s.dailyLimit})` };
+  }
   return { action: "fix", reason: `autofix round ${s.rounds + 1} of ${MAX_ROUNDS}`, round: s.rounds + 1 };
+}
+
+export function dailyLimitFrom(value: string | undefined): number {
+  if (value === undefined || value === "") return DEFAULT_DAILY_LIMIT;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 0) throw new Error(`AUTOFIX_DAILY_LIMIT must be a whole number, got "${value}"`);
+  return n;
+}
+
+// Autofix runs in the last 24 hours whose fix job actually ran (not skipped), this run excluded.
+export function countFixes(jobsByRun: { name: string; conclusion: string | null; status: string }[][]): number {
+  return jobsByRun.filter((jobs) => jobs.some((j) => j.name === "fix" && j.conclusion !== "skipped" && (j.status !== "completed" || j.conclusion !== null))).length;
 }
 
 export function findingsText(findings: string[]): string {
@@ -140,6 +161,23 @@ export async function main(env: Record<string, string | undefined>, fetchImpl: F
     const comments = await ghAll<ReviewComment>(`repos/${repo}/pulls/${prNumber ?? 0}/comments`, token, fetchImpl).catch(() => []);
     findings = mustFixFindings(comments, run.run_started_at);
   }
+  const dailyLimit = dailyLimitFrom(env.AUTOFIX_DAILY_LIMIT);
+  let fixesLast24h = 0;
+  if (prNumber !== null && run.conclusion === "failure") {
+    const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+    const runs = await gh<{ workflow_runs: { id: number }[] }>(
+      `repos/${repo}/actions/workflows/autofix.yml/runs?per_page=100&created=>=${since}`,
+      token,
+      fetchImpl,
+    );
+    const others = runs.workflow_runs.filter((r) => String(r.id) !== env.GITHUB_RUN_ID);
+    const jobsByRun = await Promise.all(
+      others.map((r) =>
+        gh<{ jobs: { name: string; conclusion: string | null; status: string }[] }>(`repos/${repo}/actions/runs/${r.id}/jobs`, token, fetchImpl).then((j) => j.jobs),
+      ),
+    );
+    fixesLast24h = countFixes(jobsByRun);
+  }
   const d = decide({
     conclusion: run.conclusion,
     event: run.event,
@@ -150,6 +188,8 @@ export async function main(env: Record<string, string | undefined>, fetchImpl: F
     labels,
     rounds,
     findings,
+    fixesLast24h,
+    dailyLimit,
   });
   console.log(`${d.action}: ${d.reason}`);
   if (d.action !== "skip") {

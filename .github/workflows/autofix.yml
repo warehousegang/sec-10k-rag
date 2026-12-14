@@ -2,8 +2,8 @@ name: Autofix
 
 # When the review check fails on an agent PR (branch fac-*, from this repo), an agent fixes the review's
 # must-fix findings on the same branch and pushes one commit ("FAC-n: autofix round k"). The push starts
-# CI, review and automerge again. After 2 rounds, or when the review failed without a must-fix finding,
-# the PR and its ticket get needs-human instead.
+# CI, review and automerge again. After 2 rounds, when the review failed without a must-fix finding, or
+# when 6 fixes already ran in the last 24 hours (AUTOFIX_DAILY_LIMIT), the PR and ticket get needs-human.
 # Same split as nightly.yml: `decide` runs only main's factory/ scripts (GitHub and Linear tokens, no PR
 # code); `fix` runs the agent on the PR's code with ANTHROPIC_API_KEY only; `push` applies the patch on a
 # fresh runner with the factory App token, so the push starts workflows (FAC-51).
@@ -31,7 +31,7 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions: { contents: read, pull-requests: write }
+    permissions: { contents: read, pull-requests: write, actions: read } # actions: count recent autofix runs
     outputs:
       action: ${{ steps.decide.outputs.action }}
       pr: ${{ steps.decide.outputs.pr }}
@@ -48,6 +48,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
           OUT_DIR: ${{ runner.temp }}/in
+          AUTOFIX_DAILY_LIMIT: ${{ vars.AUTOFIX_DAILY_LIMIT }} # unset: 6 fixes per rolling 24 hours
         run: npx tsx autofix.ts
       - uses: actions/upload-artifact@v4
         if: steps.decide.outputs.action == 'fix'
