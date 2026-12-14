@@ -165,12 +165,17 @@ export async function main(env: Record<string, string | undefined>, fetchImpl: F
   let fixesLast24h = 0;
   if (prNumber !== null && run.conclusion === "failure") {
     const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-    const runs = await gh<{ workflow_runs: { id: number }[] }>(
-      `repos/${repo}/actions/workflows/autofix.yml/runs?per_page=100&created=>=${since}`,
-      token,
-      fetchImpl,
-    );
-    const others = runs.workflow_runs.filter((r) => String(r.id) !== env.GITHUB_RUN_ID);
+    const runs: { id: number }[] = [];
+    for (let page = 1; page <= 10; page++) {
+      const batch = await gh<{ workflow_runs: { id: number }[] }>(
+        `repos/${repo}/actions/workflows/autofix.yml/runs?per_page=100&page=${page}&created=>=${since}`,
+        token,
+        fetchImpl,
+      );
+      runs.push(...batch.workflow_runs);
+      if (batch.workflow_runs.length < 100) break;
+    }
+    const others = runs.filter((r) => String(r.id) !== env.GITHUB_RUN_ID);
     const jobsByRun = await Promise.all(
       others.map((r) =>
         gh<{ jobs: { name: string; conclusion: string | null; status: string }[] }>(`repos/${repo}/actions/runs/${r.id}/jobs`, token, fetchImpl).then((j) => j.jobs),

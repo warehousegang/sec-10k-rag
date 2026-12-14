@@ -9,7 +9,8 @@
 #   fix         - the agent fixes the review's must-fix findings on the PR's branch (checked out by the job)
 #   push-fix    - on a fresh runner: pushes the fix as one commit to the PR's branch, comments on the PR
 #                 and Linear
-#   needs-human - labels the ticket needs-human in Linear (the PR label is added by the workflow)
+#   needs-human - labels the ticket needs-human in Linear (the decide job labels the PR; push-fix labels
+#                 both the PR and the ticket when the fixing agent fails or changes nothing)
 # Never prints secrets.
 set -euo pipefail
 
@@ -197,16 +198,22 @@ publish() {
 
 # Autofix: one commit on the PR's existing branch. The branch must still be at the commit the agent fixed;
 # if it moved, the patch is not applied and the run fails loudly.
+# The PR also gets needs-human, so a person sees it in GitHub as well as in Linear.
+pr_needs_human() {
+  gh pr edit "$(ticket pr)" --repo "$GITHUB_REPOSITORY" --add-label needs-human >/dev/null \
+    || echo "could not label PR #$(ticket pr) needs-human" >&2
+}
+
 push_fix() {
-  [ -f "$LOG" ] || { echo "no run log: the fix job did not finish" >&2; return 1; }
+  [ -f "$LOG" ] || { echo "no run log: the fix job did not finish" >&2; pr_needs_human; needs_human; return 1; }
   local evidence
   evidence=$(jq -r '.evidence // ""' "$LOG")
   log_set 'del(.evidence)'
   if [ "$(jq -r .status "$LOG")" != agent-done ]; then
-    echo "nothing to push: $(jq -r .status "$LOG")"; needs_human; return
+    echo "nothing to push: $(jq -r .status "$LOG")"; pr_needs_human; needs_human; return
   fi
   if [ ! -s "$OUT_DIR/changes.patch" ]; then
-    log_set '.status = "no-changes"'; echo "agent made no changes"; needs_human; return
+    log_set '.status = "no-changes"'; echo "agent made no changes"; pr_needs_human; needs_human; return
   fi
   local tmp clone branch pr round head
   tmp=$(mktemp -d)

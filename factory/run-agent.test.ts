@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -404,9 +404,20 @@ describe("autofix: run-agent.sh fix, push-fix and needs-human", () => {
       runPhase("push-fix", mode, "20", ticket);
       expect(remoteLog()).toEqual(["FAC-42: x", "init"]);
       expect(curlCalls()).toContain("issueAddLabel");
+      expect(readFileSync(join(fake, "gh.args"), "utf8").split("\n").slice(0, 5)).toEqual(["pr", "edit", "7", "--repo", "o/r"]);
+      expect(readFileSync(join(fake, "gh.args"), "utf8")).toContain("needs-human");
       sh(`git checkout -q main && git branch -qD ${BRANCH} && git push -q origin --delete ${BRANCH}`, work);
       writeFileSync(join(fake, "curl.args"), "");
+      rmSync(join(fake, "gh.args"), { force: true });
     }
+  });
+
+  it("FX7. the fix job died (no run log): the PR and the ticket get needs-human, and the step fails", () => {
+    const p = runPhase("push-fix", "ok", "20", fixTicket("x"));
+    expect(p.status).not.toBe(0);
+    expect(p.stderr).toContain("fix job did not finish");
+    expect(readFileSync(join(fake, "gh.args"), "utf8")).toContain("needs-human");
+    expect(curlCalls()).toContain("issueAddLabel");
   });
 
   it("FX5. needs-human labels the ticket and touches nothing else", () => {

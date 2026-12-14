@@ -17,6 +17,9 @@ on:
 permissions:
   contents: read
 
+# Per branch, not repo-wide: a repo-wide group would let GitHub cancel queued runs when several PRs are
+# blocked at once, leaving them unlabelled. So PRs blocked at the same moment can pass the 24-hour limit
+# by at most their number (a nightly batch opens at most 6 PRs).
 concurrency:
   group: autofix-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: false
