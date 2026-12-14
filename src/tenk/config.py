@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     voice_realtime_enabled: bool = False
     voice_realtime_model: str = "gpt-realtime-mini"
     voice_realtime_voice: str = "marin"
+    # Retell web calls (same endpoint, tried first). Off unless enabled with a key and agent ID.
+    retell_api_key: SecretStr = Field(default=SecretStr(""), validation_alias="TENK_RETELL_API_KEY")
+    retell_agent_id: str = Field(default="", validation_alias="TENK_RETELL_AGENT_ID")
+    voice_retell_enabled: bool = False
     voice_sessions_per_ip_per_day: int = 3
     voice_sessions_per_day: int = 40
     voice_max_seconds: int = 120

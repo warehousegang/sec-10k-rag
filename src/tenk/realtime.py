@@ -16,6 +16,7 @@ from collections import defaultdict
 
 import httpx
 
+from tenk import retell
 from tenk.config import Settings
 from tenk.guard import today
 
@@ -93,6 +94,10 @@ class VoiceSessions:
 
     def create(self, ip: str) -> dict:
         s = self.settings
+        if retell.enabled(s):
+            if not self._reserve(ip):
+                return {"mode": "browser", "reason": "limit"}
+            return retell.create_session(s, self._transport)
         key = s.openai_api_key.get_secret_value()
         if not s.voice_realtime_enabled or not key:
             return {"mode": "browser"}
