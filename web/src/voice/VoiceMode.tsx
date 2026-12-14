@@ -20,10 +20,11 @@ interface Props {
 
 export function VoiceMode({ examples, onExit }: Props) {
   const [state, { start, stop, ask }] = useVoice();
-  const [call, callControls] = useRetell();
+  // A failed call leaves its message up and hands over to the browser voice flow.
+  const [call, callControls] = useRetell(start);
   const [draft, setDraft] = useState("");
   const inCall = call.phase !== "idle" && call.phase !== "ended";
-  const callShown = inCall || call.phase === "ended";
+  const callShown = inCall;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -37,7 +38,7 @@ export function VoiceMode({ examples, onExit }: Props) {
 
   const label = micLabel(state);
   const unsupported = state.phase === "unsupported";
-  const answer = callShown ? call.answer : state.answer;
+  const answer = callShown ? call.answer : (state.answer ?? call.answer);
   const chips = callShown ? [] : state.answer ? state.answer.suggestions : state.question ? [] : pickExamples(examples, 5);
   const startCall = async () => {
     if ((await callControls.begin()) === "browser") start();

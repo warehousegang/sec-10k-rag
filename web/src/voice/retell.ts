@@ -118,6 +118,58 @@ export interface Call {
   dispose(): void;
 }
 
+export interface ControllerDeps extends Omit<CallDeps, "client"> {
+  fetch: typeof fetch;
+  makeClient(): SdkClient;
+}
+
+export interface Controller {
+  /** Call from a tap. Resolves to "retell" when a call started, else "browser". */
+  begin(): Promise<"retell" | "browser">;
+  end(): void;
+  resumeAudio(): void;
+  /** Unmount: stops any call, and a session fetch still in flight never starts one. */
+  dispose(): void;
+}
+
+export function createController(deps: ControllerDeps): Controller {
+  let call: Call | null = null;
+  let busy = false;
+  let live = false;
+  let disposed = false;
+  return {
+    async begin() {
+      if (busy || live) return "retell";
+      busy = true;
+      try {
+        const session = await fetchSession(deps.fetch);
+        if (disposed) return "browser";
+        if (session.mode !== "retell") return "browser";
+        call?.dispose();
+        call = createCall({
+          ...deps,
+          client: deps.makeClient(),
+          onChange: (s) => {
+            live = s.phase !== "ended";
+            deps.onChange(s);
+          },
+        });
+        live = true;
+        void call.start(session);
+        return "retell";
+      } finally {
+        busy = false;
+      }
+    },
+    end: () => call?.end(),
+    resumeAudio: () => void call?.resumeAudio(),
+    dispose() {
+      disposed = true;
+      call?.dispose();
+    },
+  };
+}
+
 export function createCall(deps: CallDeps): Call {
   const { client } = deps;
   let state = INITIAL_CALL;

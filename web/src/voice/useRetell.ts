@@ -1,51 +1,25 @@
 import { RetellWebClient } from "retell-client-js-sdk";
 import { useEffect, useRef, useState } from "react";
-import { createCall, fetchSession, INITIAL_CALL, type Call, type CallState, type SdkClient } from "./retell";
+import { createController, INITIAL_CALL, type CallState, type Controller, type SdkClient } from "./retell";
 
-export interface RetellControls {
-  /** Call from the tap handler. Resolves to "retell" when a call started, else "browser". */
-  begin(): Promise<"retell" | "browser">;
-  end(): void;
-  resumeAudio(): void;
-}
+export type RetellControls = Omit<Controller, "dispose">;
 
 /** Nothing runs until begin() is called from a tap: no session request, no mic. */
-export function useRetell(): [CallState, RetellControls] {
+export function useRetell(onFallback: () => void): [CallState, RetellControls] {
   const [state, setState] = useState<CallState>(INITIAL_CALL);
-  const callRef = useRef<Call | null>(null);
-  const busy = useRef(false);
-  const live = useRef(false);
-
-  useEffect(() => () => callRef.current?.dispose(), []);
-
-  const controls = useRef<RetellControls>({
-    async begin() {
-      if (busy.current || live.current) return "retell";
-      busy.current = true;
-      try {
-        const session = await fetchSession(fetch);
-        if (session.mode !== "retell") return "browser";
-        callRef.current?.dispose();
-        const call = createCall({
-          client: new RetellWebClient() as unknown as SdkClient,
-          setInterval: (fn, ms) => window.setInterval(fn, ms),
-          clearInterval: (h) => window.clearInterval(h as number),
-          onChange: (s) => {
-            live.current = s.phase !== "ended";
-            setState(s);
-          },
-          onFallback: () => {},
-        });
-        callRef.current = call;
-        live.current = true;
-        void call.start(session);
-        return "retell";
-      } finally {
-        busy.current = false;
-      }
-    },
-    end: () => callRef.current?.end(),
-    resumeAudio: () => void callRef.current?.resumeAudio(),
-  });
-  return [state, controls.current];
+  const fallback = useRef(onFallback);
+  fallback.current = onFallback;
+  const controller = useRef<Controller | null>(null);
+  if (!controller.current) {
+    controller.current = createController({
+      fetch: (...a) => fetch(...a),
+      makeClient: () => new RetellWebClient() as unknown as SdkClient,
+      setInterval: (fn, ms) => window.setInterval(fn, ms),
+      clearInterval: (h) => window.clearInterval(h as number),
+      onChange: setState,
+      onFallback: () => fallback.current(),
+    });
+  }
+  useEffect(() => () => controller.current?.dispose(), []);
+  return [state, controller.current];
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   createCall,
+  createController,
   fetchSession,
   parseAskResult,
   type CallState,
@@ -97,6 +98,45 @@ describe("parseAskResult", () => {
   });
   it("ignores another tool", () => {
     expect(parseAskResult([{ ...invocation, name: "other" }, result(answer)] as never)).toBeNull();
+  });
+});
+
+describe("createController", () => {
+  function make(session: unknown) {
+    const client = new FakeClient();
+    const onFallback = vi.fn();
+    const controller = createController({
+      fetch: jsonFetch(session),
+      makeClient: () => client,
+      setInterval: () => 1,
+      clearInterval: vi.fn(),
+      onChange: () => {},
+      onFallback,
+    });
+    return { client, controller, onFallback };
+  }
+
+  it("passes a call failure to onFallback so the page can start browser voice", async () => {
+    const { client, controller, onFallback } = make(SESSION);
+    expect(await controller.begin()).toBe("retell");
+    client.emit("error", new Error("boom"));
+    expect(onFallback).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not start a call if disposed while the session fetch is pending", async () => {
+    const { client, controller } = make(SESSION);
+    const pending = controller.begin();
+    controller.dispose();
+    expect(await pending).toBe("browser");
+    expect(client.startCall).not.toHaveBeenCalled();
+  });
+
+  it("dispose stops a running call once", async () => {
+    const { client, controller } = make(SESSION);
+    await controller.begin();
+    controller.dispose();
+    controller.dispose();
+    expect(client.stopCall).toHaveBeenCalledTimes(1);
   });
 });
 
