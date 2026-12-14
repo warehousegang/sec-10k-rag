@@ -5,6 +5,7 @@
     GET /api/answer   the same answer as one JSON object
     GET /api/search   retrieval only, with the per-stage trace
     POST /api/voice/ask   a short spoken answer with its sources, for the voice page
+    POST /api/voice/session   a short-lived OpenAI Realtime key, or "browser" voice
     GET /api/stats   today's spend against the budget, question count, latency percentiles
     /                 the demo UI (web/dist), when it has been built
 
@@ -41,6 +42,7 @@ from tenk.embed import embed_query, onnx_threads
 from tenk.guard import BudgetExceeded, Gate, Ledger, RateLimiter, today
 from tenk.ingest.chunk import CHUNKERS
 from tenk.llm import ANSWER_MODEL, get_llm
+from tenk.realtime import VoiceSessions
 from tenk.retrieval.base import Hit
 from tenk.retrieval.pipeline import (
     DEFAULT_VARIANT,
@@ -128,6 +130,7 @@ coverage = ""
 ledger: Ledger | None = None
 limiter = RateLimiter({60: settings.rate_limit_per_minute, 86400: settings.rate_limit_per_day})
 voice_limiter = RateLimiter({86400: settings.voice_rate_limit_per_day})
+voice_sessions = VoiceSessions(settings)
 gate = Gate(settings.max_concurrent_questions, settings.queue_seconds)
 recent: deque[dict] = deque(maxlen=2000)  # recent log records, for /api/stats
 
@@ -425,6 +428,13 @@ def voice_ask(body: VoiceQuestion, request: Request) -> JSONResponse:
         "latency_ms": record["latency_ms"],
         "cost_usd": record["cost_usd"],
     })  # fmt: skip
+
+
+@app.post("/api/voice/session")
+def voice_session(request: Request) -> dict:
+    """Mode for the voice page: a short-lived OpenAI Realtime key, or `browser` voice. The
+    request body is ignored: model, instructions and tool are fixed on the server."""
+    return voice_sessions.create(client_ip(request))
 
 
 def _sse(event: str, data: object) -> str:

@@ -3,12 +3,12 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", populate_by_name=True)
 
     # SEC EDGAR requires a descriptive User-Agent with a real contact address:
     # https://www.sec.gov/os/accessing-edgar-data . There is deliberately no default.
@@ -34,6 +34,15 @@ class Settings(BaseSettings):
     rate_limit_per_minute: int = 5  # questions per client; 0 turns a limit off
     rate_limit_per_day: int = 40
     voice_rate_limit_per_day: int = 20  # POST /api/voice/ask per client, on top of the above
+    # OpenAI Realtime voice (POST /api/voice/session). Off unless enabled and a key is set;
+    # otherwise the page uses the browser's own speech.
+    openai_api_key: SecretStr = Field(default=SecretStr(""), validation_alias="TENK_OPENAI_API_KEY")
+    voice_realtime_enabled: bool = False
+    voice_realtime_model: str = "gpt-realtime-mini"
+    voice_realtime_voice: str = "marin"
+    voice_sessions_per_ip_per_day: int = 3
+    voice_sessions_per_day: int = 40
+    voice_max_seconds: int = 120
     # Retrievals (embedding + rerank, CPU-bound) running at once; others wait up to
     # queue_seconds for a slot, then get a "busy" reply. Cached retrievals and answer
     # generation (network-bound) don't take a slot.
