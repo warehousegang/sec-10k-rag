@@ -37,7 +37,12 @@ jobs:
         env:
           LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
           N: 6
+          TICKETS_FILE: ${{ runner.temp }}/tickets.json
         run: npx tsx pick-tickets.ts
+      # The ticket text travels as an artifact; the job output holds only ids (factory/pick-tickets.ts, slim).
+      - uses: actions/upload-artifact@v4
+        if: steps.pick.outputs.count != '0'
+        with: { name: tickets, path: "${{ runner.temp }}/tickets.json", retention-days: 7 }
       - if: steps.pick.outputs.count == '0'
         run: echo "nothing to do" >> "$GITHUB_STEP_SUMMARY"
 
@@ -62,12 +67,17 @@ jobs:
       - run: npm ci
         working-directory: web
       - run: npm install -g @anthropic-ai/claude-code@2.1.346
+      - uses: actions/download-artifact@v4
+        with: { name: tickets, path: "${{ runner.temp }}/tickets" }
       - name: Run agent
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          TICKET_JSON: ${{ toJSON(matrix.ticket) }}
+          TICKET_ID: ${{ matrix.ticket.identifier }}
           OUT_DIR: ${{ runner.temp }}/out
-        run: mkdir -p "$OUT_DIR" && factory/run-agent.sh agent
+        run: |
+          mkdir -p "$OUT_DIR"
+          TICKET_JSON="$(jq -ce --arg id "$TICKET_ID" '.[] | select(.identifier == $id)' "$RUNNER_TEMP/tickets/tickets.json")"
+          TICKET_JSON="$TICKET_JSON" factory/run-agent.sh agent
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -104,14 +114,18 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
           permission-pull-requests: write
+      - uses: actions/download-artifact@v4
+        with: { name: tickets, path: "${{ runner.temp }}/tickets" }
       - name: Push, open PR, comment on Linear
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
-          TICKET_JSON: ${{ toJSON(matrix.ticket) }}
+          TICKET_ID: ${{ matrix.ticket.identifier }}
           OUT_DIR: ${{ runner.temp }}/out
           REPO_URL: https://github.com/${{ github.repository }}.git
-        run: factory/run-agent.sh publish
+        run: |
+          TICKET_JSON="$(jq -ce --arg id "$TICKET_ID" '.[] | select(.identifier == $id)' "$RUNNER_TEMP/tickets/tickets.json")"
+          TICKET_JSON="$TICKET_JSON" factory/run-agent.sh publish
       - uses: actions/upload-artifact@v4
         if: always()
         with:
