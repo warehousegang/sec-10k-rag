@@ -7,8 +7,14 @@ here. Any failure falls back to browser voice, and the log never carries Retell'
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
 import logging
+import re
+import threading
 import time
+from datetime import UTC, datetime
 
 import httpx
 
@@ -59,3 +65,72 @@ def create_session(s: Settings, transport: httpx.BaseTransport | None = None) ->
         "expires_at": expires_at,
         "max_seconds": s.voice_max_seconds,
     }
+
+
+# --- The agent's `ask_10k` custom function (POST /api/voice/retell/tool) ---
+
+SIGNATURE_WINDOW_MS = 5 * 60 * 1000
+FUNCTION_NAME = "ask_10k"
+MAX_QUESTIONS_PER_CALL = 8
+MAX_RESPONSE_CHARS = 4000
+_SIGNATURE = re.compile(r"v=(\d{1,16}),d=([0-9a-fA-F]{64})")
+
+
+def verify_signature(raw_body: str, header: str, api_key: str, now_ms: int) -> bool:
+    """Check Retell's `X-Retell-Signature: v=<unix ms>,d=<hex>` against the raw body.
+
+    `d` is the hex HMAC-SHA256, keyed with the API key, of the body followed by `v`.
+    """
+    m = _SIGNATURE.fullmatch(header or "")
+    if not m or not api_key:
+        return False
+    stamp, digest = m.groups()
+    expected = hmac.new(api_key.encode(), (raw_body + stamp).encode(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, digest.lower()):
+        return False
+    return abs(now_ms - int(stamp)) <= SIGNATURE_WINDOW_MS
+
+
+def parse_question(raw_body: str) -> tuple[str, str] | None:
+    """`(call_id, question)` for a well-formed `ask_10k` call, else None."""
+    try:
+        body = json.loads(raw_body)
+        if body["name"] != FUNCTION_NAME:
+            return None
+        question, call_id = body["args"]["question"], body["call"]["call_id"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(question, str) or not isinstance(call_id, str) or not call_id:
+        return None
+    question = question.strip()
+    return (call_id, question) if 3 <= len(question) <= 300 else None
+
+
+class CallQuestions:
+    """Questions answered per Retell call, in memory, reset each UTC day."""
+
+    def __init__(self, limit: int = MAX_QUESTIONS_PER_CALL) -> None:
+        self.limit = limit
+        self._day = ""
+        self._counts: dict[str, int] = {}
+        self._lock = threading.Lock()
+
+    def hit(self, call_id: str) -> bool:
+        """Count a question. False when this call is already at its limit."""
+        day = datetime.now(UTC).date().isoformat()
+        with self._lock:
+            if day != self._day:
+                self._day, self._counts = day, {}
+            if self._counts.get(call_id, 0) >= self.limit:
+                return False
+            self._counts[call_id] = self._counts.get(call_id, 0) + 1
+            return True
+
+
+def fit_response(payload: dict) -> dict:
+    """Trim a tool reply to MAX_RESPONSE_CHARS: long text first, then citations."""
+    payload["answer"] = payload["answer"][:1200]
+    payload["text"] = payload["text"][:1500]
+    while len(json.dumps(payload)) > MAX_RESPONSE_CHARS and payload["citations"]:
+        payload["citations"] = payload["citations"][:-1]
+    return payload

@@ -30,12 +30,14 @@ from importlib.resources import files
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pgvector.psycopg import register_vector
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, StringConstraints
 
+from tenk import retell
 from tenk.answer import DEFAULT_MIN_RERANK, Answer, Answerer, DeclineNote, coverage_note
 from tenk.config import get_settings
 from tenk.embed import embed_query, onnx_threads
@@ -131,6 +133,7 @@ ledger: Ledger | None = None
 limiter = RateLimiter({60: settings.rate_limit_per_minute, 86400: settings.rate_limit_per_day})
 voice_limiter = RateLimiter({86400: settings.voice_rate_limit_per_day})
 voice_sessions = VoiceSessions(settings)
+retell_calls = retell.CallQuestions()
 gate = Gate(settings.max_concurrent_questions, settings.queue_seconds)
 recent: deque[dict] = deque(maxlen=2000)  # recent log records, for /api/stats
 
@@ -435,6 +438,60 @@ def voice_session(request: Request) -> dict:
     """Mode for the voice page: a short-lived OpenAI Realtime key, or `browser` voice. The
     request body is ignored: model, instructions and tool are fixed on the server."""
     return voice_sessions.create(client_ip(request))
+
+
+@app.post("/api/voice/retell/tool")
+async def voice_retell_tool(request: Request) -> Response:
+    """The Retell agent's `ask_10k` function. Only requests signed by Retell are answered;
+    same pipeline, cache and daily budget as /api/voice/ask."""
+    if not retell.enabled(settings):
+        raise HTTPException(404)
+    raw = (await request.body()).decode("utf-8", errors="replace")
+    key = settings.retell_api_key.get_secret_value()
+    header = request.headers.get("X-Retell-Signature", "")
+    if not retell.verify_signature(raw, header, key, int(time.time() * 1000)):
+        return Response(status_code=401)
+    parsed = retell.parse_question(raw)
+    if parsed is None:
+        return JSONResponse({"error": "unsupported"}, status_code=400)
+    return await run_in_threadpool(_retell_answer, *parsed)
+
+
+def _retell_say(spoken: str) -> JSONResponse:
+    return JSONResponse({"answer": spoken, "text": spoken, "abstained": False, "citations": []})
+
+
+def _retell_answer(call_id: str, q: str) -> JSONResponse:
+    if not retell_calls.hit(call_id):
+        return _retell_say(VOICE_LIMIT)
+    start = time.perf_counter()
+    try:
+        hits, trace, _ = _retrieve(q, DEFAULT_VARIANT, PASSAGES)
+        answerer = Answerer()
+        result = answerer.answer(q, hits)
+        decline = _decline(q, answerer, result, hits) if result.abstained else None
+    except Busy:
+        return _retell_say(VOICE_BUSY)
+    except BudgetExceeded:
+        return _retell_say(VOICE_OVER_BUDGET)
+    except Exception:
+        log.exception("retell tool failed: %s", q)
+        return _retell_say(VOICE_ERROR)
+    _log(q, DEFAULT_VARIANT, result, trace, (time.perf_counter() - start) * 1000, "voice-retell")
+    if decline:
+        text, cites = decline["text"] or result.text, decline["citations"]
+        tip = decline["suggestions"][0] if decline["suggestions"] else None
+    else:
+        text, cites, tip = result.text, [asdict(c) for c in result.citations], None
+    spoken = to_speech(text, abstained=result.abstained, has_citations=bool(cites),
+                       suggestion=tip)  # fmt: skip
+    fields = ("n", "ticker", "fiscal_year", "item", "page", "url")
+    return JSONResponse(retell.fit_response({
+        "answer": spoken,
+        "text": text,
+        "abstained": result.abstained,
+        "citations": [{k: c[k] for k in fields} for c in cites],
+    }))  # fmt: skip
 
 
 def _sse(event: str, data: object) -> str:
