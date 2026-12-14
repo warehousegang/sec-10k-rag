@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pickExamples, sourceLabel, urlWithMode, voiceModeFromUrl } from "./view";
+import { micAction, pickExamples, sourceLabel, urlWithMode, voiceModeFromUrl } from "./view";
 
 describe("sourceLabel", () => {
   it("formats ticker, fiscal year, item and page", () => {
@@ -29,6 +29,36 @@ describe("voiceModeFromUrl", () => {
     expect(voiceModeFromUrl("?q=x&mode=voice")).toBe(true);
     expect(voiceModeFromUrl("?mode=text")).toBe(false);
     expect(voiceModeFromUrl("")).toBe(false);
+  });
+});
+
+describe("micAction", () => {
+  const phases = ["idle", "error", "listening", "thinking", "speaking", "unsupported"] as const;
+  it("ends a Retell call whatever else is going on", () => {
+    for (const phase of phases) {
+      for (const retellTried of [false, true]) {
+        expect(micAction({ inCall: true, phase, retellTried })).toBe("end-call");
+      }
+    }
+  });
+  it("stops the browser voice while it is busy", () => {
+    for (const phase of ["listening", "thinking", "speaking"] as const) {
+      for (const retellTried of [false, true]) {
+        expect(micAction({ inCall: false, phase, retellTried })).toBe("stop-browser");
+      }
+    }
+  });
+  it("begins a Retell call from rest before Retell has fallen back", () => {
+    expect(micAction({ inCall: false, phase: "idle", retellTried: false })).toBe("begin");
+    expect(micAction({ inCall: false, phase: "error", retellTried: false })).toBe("begin");
+  });
+  it("starts the browser voice from rest after Retell fell back", () => {
+    expect(micAction({ inCall: false, phase: "idle", retellTried: true })).toBe("start-browser");
+    expect(micAction({ inCall: false, phase: "error", retellTried: true })).toBe("start-browser");
+  });
+  it("still begins a Retell call in an unsupported browser, until Retell falls back", () => {
+    expect(micAction({ inCall: false, phase: "unsupported", retellTried: false })).toBe("begin");
+    expect(micAction({ inCall: false, phase: "unsupported", retellTried: true })).toBe("none");
   });
 });
 

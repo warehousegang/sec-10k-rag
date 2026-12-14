@@ -1,4 +1,5 @@
 // Pure helpers for the voice page. No React here.
+import type { Phase } from "./state";
 
 export interface SourceLike {
   ticker: string;
@@ -22,6 +23,19 @@ export function pickExamples(examples: string[], n: number): string[] {
     if (seen.size >= n) break;
   }
   return [...seen];
+}
+
+export type MicAction = "begin" | "end-call" | "start-browser" | "stop-browser" | "none";
+
+/**
+ * What a tap on the big mic does. Retell counts as possible until begin() has said "browser"
+ * (`retellTried`); it needs no browser speech recognition, so unsupported browsers can still call.
+ */
+export function micAction(s: { inCall: boolean; phase: Phase; retellTried: boolean }): MicAction {
+  if (s.inCall) return "end-call";
+  if (s.phase === "listening" || s.phase === "thinking" || s.phase === "speaking") return "stop-browser";
+  if (!s.retellTried) return "begin";
+  return s.phase === "unsupported" ? "none" : "start-browser";
 }
 
 export function voiceModeFromUrl(search: string): boolean {
