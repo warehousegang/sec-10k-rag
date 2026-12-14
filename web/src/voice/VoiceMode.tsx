@@ -3,7 +3,7 @@ import "./voice.css";
 import { micLabel, statusText } from "./state";
 import { useRetell } from "./useRetell";
 import { useVoice } from "./useVoice";
-import { pickExamples, sourceLabel, urlWithMode } from "./view";
+import { micAction, pickExamples, sourceLabel, urlWithMode } from "./view";
 
 const CALL_STATUS = {
   idle: "",
@@ -23,6 +23,8 @@ export function VoiceMode({ examples, onExit }: Props) {
   // A failed call leaves its message up and hands over to the browser voice flow.
   const [call, callControls] = useRetell(start);
   const [draft, setDraft] = useState("");
+  // Set once begin() has fallen back to the browser voice; until then Retell counts as possible.
+  const [retellTried, setRetellTried] = useState(false);
   const inCall = call.phase !== "idle" && call.phase !== "ended";
   const callShown = inCall;
 
@@ -40,9 +42,17 @@ export function VoiceMode({ examples, onExit }: Props) {
   const unsupported = state.phase === "unsupported";
   const answer = callShown ? call.answer : (state.answer ?? call.answer);
   const chips = callShown ? [] : state.answer ? state.answer.suggestions : state.question ? [] : pickExamples(examples, 5);
-  const startCall = async () => {
-    if ((await callControls.begin()) === "browser") start();
+  const action = micAction({ inCall, phase: state.phase, retellTried });
+  const onMic = async () => {
+    if (action === "end-call") callControls.end();
+    else if (action === "stop-browser") stop();
+    else if (action === "start-browser") start();
+    else if (action === "begin" && (await callControls.begin()) === "browser") {
+      setRetellTried(true);
+      start();
+    }
   };
+  const micName = inCall ? "End call" : action === "begin" ? "Start call" : label;
 
   return (
     <section className="voice">
@@ -50,9 +60,9 @@ export function VoiceMode({ examples, onExit }: Props) {
         type="button"
         className="voice__mic"
         data-phase={inCall ? (call.phase === "speaking" ? "speaking" : "listening") : state.phase}
-        aria-label={inCall ? "End call" : label}
-        disabled={unsupported && !inCall}
-        onClick={() => (inCall ? callControls.end() : label === "Ask" ? start() : stop())}
+        aria-label={micName}
+        disabled={action === "none"}
+        onClick={onMic}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z" />
@@ -74,13 +84,7 @@ export function VoiceMode({ examples, onExit }: Props) {
             End call
           </button>
         </>
-      ) : (
-        state.phase === "idle" && (
-          <button type="button" className="voice__chip" onClick={startCall}>
-            Start call
-          </button>
-        )
-      )}
+      ) : null}
       {!callShown && state.phase === "listening" && state.transcript && (
         <p className="voice__transcript">{state.transcript}</p>
       )}
