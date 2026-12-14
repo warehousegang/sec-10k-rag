@@ -121,6 +121,21 @@ describe("createSession", () => {
     expect(t.pending[0].question).toBe("hi");
   });
 
+  it("ask during thinking is ignored and starts no second request", async () => {
+    const t = setup();
+    t.session.ask("first");
+    t.session.ask("second");
+    expect(t.session.state.phase).toBe("thinking");
+    expect(t.pending).toHaveLength(1);
+    expect(t.timers.size).toBe(1);
+    t.advance(1500);
+    expect(t.spoken).toHaveLength(1);
+    t.pending[0].resolve(answer);
+    await t.flush();
+    expect(t.session.state.phase).toBe("speaking");
+    expect(t.spoken).toHaveLength(1 + 1);
+  });
+
   it("goes back to idle after 8 seconds without a result", () => {
     const t = setup();
     t.session.start();

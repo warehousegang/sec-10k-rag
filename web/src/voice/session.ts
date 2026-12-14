@@ -141,8 +141,10 @@ export function createSession(deps: SessionDeps, onState: (state: VoiceState) =>
   };
 
   const startAsk = (event: VoiceEvent, question: string) => {
+    const before = state.phase;
     dispatch(event);
-    if (state.phase === "thinking") beginAsk(question);
+    // Only start a request when this dispatch moved us into thinking, never while one is in flight.
+    if (before !== "thinking" && state.phase === "thinking") beginAsk(question);
   };
 
   const fail = (error: VoiceError) => {
