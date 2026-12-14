@@ -8,6 +8,8 @@ export type VoiceState = {
   question: string;
   answer: VoiceAnswer | null;
   error: VoiceError | null;
+  /** Set to false by initialState(false); omitted when speech recognition is available. */
+  supported?: false;
 };
 
 export type VoiceEvent =
@@ -27,14 +29,20 @@ export function initialState(supported: boolean): VoiceState {
     question: "",
     answer: null,
     error: null,
+    ...(supported ? {} : { supported: false as const }),
   };
+}
+
+// Where the state rests when nothing is in flight: unsupported browsers never reach idle.
+function rest(state: VoiceState): Phase {
+  return state.supported === false ? "unsupported" : "idle";
 }
 
 export function reduce(state: VoiceState, event: VoiceEvent): VoiceState {
   const { phase } = state;
   switch (event.type) {
     case "start":
-      if (phase === "idle" || phase === "error") {
+      if (state.supported !== false && (phase === "idle" || phase === "error")) {
         return { ...state, phase: "listening", transcript: "", answer: null, error: null };
       }
       return state;
@@ -57,14 +65,14 @@ export function reduce(state: VoiceState, event: VoiceEvent): VoiceState {
     case "answer":
       return phase === "thinking" ? { ...state, phase: "speaking", answer: event.answer } : state;
     case "spoken":
-      return phase === "speaking" ? { ...state, phase: "idle" } : state;
+      return phase === "speaking" ? { ...state, phase: rest(state) } : state;
     case "error":
-      return phase === "unsupported"
-        ? { ...state, error: event.error }
+      return phase === "unsupported" || state.supported === false
+        ? { ...state, phase: "unsupported", error: event.error }
         : { ...state, phase: "error", error: event.error };
     case "stop":
       return phase === "listening" || phase === "thinking" || phase === "speaking"
-        ? { ...state, phase: "idle" }
+        ? { ...state, phase: rest(state) }
         : state;
     default:
       return state;

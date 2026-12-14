@@ -165,3 +165,25 @@ describe("statusText and micLabel", () => {
     expect(micLabel(at("speaking"))).toBe("Stop");
   });
 });
+
+describe("unsupported browser stays unsupported after a typed question", () => {
+  const typed = (): VoiceState => reduce(initialState(false), { type: "ask", question: "q?" });
+
+  it("ask -> answer -> spoken -> start never reaches listening", () => {
+    let s = reduce(typed(), { type: "answer", answer });
+    s = reduce(s, { type: "spoken" });
+    expect(s.phase).toBe("unsupported");
+    expect(reduce(s, { type: "start" }).phase).not.toBe("listening");
+  });
+  it("ask -> stop -> start never reaches listening", () => {
+    const s = reduce(typed(), { type: "stop" });
+    expect(s.phase).toBe("unsupported");
+    expect(reduce(s, { type: "start" }).phase).not.toBe("listening");
+  });
+  it("ask -> error -> start never reaches listening", () => {
+    const s = reduce(typed(), { type: "error", error: err });
+    expect(s.phase).toBe("unsupported");
+    expect(s.error).toEqual(err);
+    expect(reduce(s, { type: "start" }).phase).not.toBe("listening");
+  });
+});
